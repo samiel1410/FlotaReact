@@ -371,7 +371,13 @@ try {
         r.nombre_rutas, bd.estado_boleto_detalle, bd.identificacion_boleto_detalle,
         bd.asiento_boleto_detalle, bd.total_boleto_detalle,
         bd.nombre_cliente_boleto_detalle, b.nombre_origen,
-        COALESCE(s.nombre_sucursal, b.nombre_origen, 'OFICINA PRINCIPAL') AS nombre_sucursal
+        COALESCE(s.nombre_sucursal, b.nombre_origen, 'OFICINA PRINCIPAL') AS nombre_sucursal,
+        u.id_usuario AS id_usuario_venta,
+        COALESCE(
+            NULLIF(TRIM(CONCAT_WS(' ', NULLIF(TRIM(u.nombre_usuario), ''), NULLIF(TRIM(u.apellido_usuario), ''))), ''),
+            NULLIF(TRIM(u.username_usuario), ''),
+            'SIN USUARIO'
+        ) AS usuario_venta
     FROM boleto_detalle bd
     JOIN boletos b ON bd.id_fkboleto_boleto_detalle = b.id_boleto
     JOIN viajes v ON b.id_fkviaje_boleto = v.id_viajes
@@ -384,7 +390,11 @@ try {
         OR s.suc_codigo_sucursal = COALESCE(NULLIF(b.id_sucursal_venta, 0), NULLIF(b.id_fksucursal_boleto, 0), NULLIF(u.id_fksucursal_usuario, 0))
     )
     WHERE b.id_fkviaje_boleto = $id_viaje AND (b.estado_boleto IS NULL OR b.estado_boleto != 3) $where_sucursal $where_turno
-    ORDER BY COALESCE(s.nombre_sucursal, b.nombre_origen) ASC, b.nombre_origen ASC, CAST(bd.asiento_boleto_detalle AS UNSIGNED) ASC";
+    ORDER BY COALESCE(s.nombre_sucursal, b.nombre_origen) ASC,
+             usuario_venta ASC,
+             COALESCE(u.id_usuario, 0) ASC,
+             b.nombre_origen ASC,
+             CAST(bd.asiento_boleto_detalle AS UNSIGNED) ASC";
 
     $result_pasajeros = mysqli_query($conn, $query_pasajeros) or die(mysqli_error($conn));
 
@@ -571,23 +581,48 @@ try {
     $pdf->Cell($wNom, 4, 'Nombre', 'B', 1, 'L');
 
     $current_sucursal = null;
+    $current_vendedor = null;
+    $current_vendedor_key = null;
     $current_origen = null;
     $sucursal_subtotal_pasajeros = 0;
     $sucursal_subtotal_valor = 0.0;
+    $vendedor_subtotal_pasajeros = 0;
+    $vendedor_subtotal_valor = 0.0;
     $origen_subtotal_pasajeros = 0;
     $origen_subtotal_valor = 0.0;
+
+    // Cierra el bloque abierto con su subtotal, en orden origen → vendedor → oficina.
+    $cerrarOrigen = static function () use ($pdf, $anchoUtil, $wVal, &$current_origen, &$origen_subtotal_pasajeros, &$origen_subtotal_valor) {
+        if ($current_origen === null) return;
+        $pdf->SetFont('helvetica', 'B', 7);
+        $pdf->Cell($anchoUtil - $wVal, 3.5, 'Total ' . $current_origen . ' (' . $origen_subtotal_pasajeros . '):', 'T', 0, 'R');
+        $pdf->Cell($wVal, 3.5, '$' . number_format($origen_subtotal_valor, 2), 'T', 1, 'R');
+        $current_origen = null;
+    };
+    // Cuántos boletos vendió cada usuario de la oficina.
+    $cerrarVendedor = static function () use ($pdf, $anchoUtil, $wVal, &$current_vendedor, &$vendedor_subtotal_pasajeros, &$vendedor_subtotal_valor) {
+        if ($current_vendedor === null) return;
+        $pdf->SetFont('helvetica', 'B', 7);
+        $pdf->Cell($anchoUtil - $wVal, 3.5, 'Subtotal ' . mb_substr($current_vendedor, 0, 26, 'UTF-8') . ' (' . $vendedor_subtotal_pasajeros . ' pas.):', 'T', 0, 'R');
+        $pdf->Cell($wVal, 3.5, '$' . number_format($vendedor_subtotal_valor, 2), 'T', 1, 'R');
+        $pdf->Ln(0.5);
+        $current_vendedor = null;
+    };
 
     foreach ($pasajeros as $row) {
         $sucursal = !empty($row['nombre_sucursal']) ? $row['nombre_sucursal'] : 'OFICINA PRINCIPAL';
         $origen = !empty($row['nombre_origen']) ? $row['nombre_origen'] : 'ORIGEN PRINCIPAL';
+        $vendedor = trim((string)($row['usuario_venta'] ?? ''));
+        if ($vendedor === '') {
+            $vendedor = 'SIN USUARIO';
+        }
+        // El id separa vendedores homónimos; el nombre es lo que se imprime.
+        $vendedorKey = (string)($row['id_usuario_venta'] ?? '') . '|' . $vendedor;
 
         // Cambio de oficina
         if ($sucursal !== $current_sucursal) {
-            if ($current_origen !== null) {
-                $pdf->SetFont('helvetica', 'B', 7);
-                $pdf->Cell($anchoUtil - $wVal, 3.5, 'Total ' . $current_origen . ' (' . $origen_subtotal_pasajeros . '):', 'T', 0, 'R');
-                $pdf->Cell($wVal, 3.5, '$' . number_format($origen_subtotal_valor, 2), 'T', 1, 'R');
-            }
+            $cerrarOrigen();
+            $cerrarVendedor();
             if ($current_sucursal !== null) {
                 $pdf->SetFont('helvetica', 'B', 7.5);
                 $pdf->Cell($anchoUtil - $wVal, 4, 'TOTAL ' . strtoupper($current_sucursal) . ' (' . $sucursal_subtotal_pasajeros . ' pas.):', 'TB', 0, 'R');
@@ -601,18 +636,31 @@ try {
             $pdf->Cell($anchoUtil, 4.2, 'OFICINA DE VENTA: ' . strtoupper($sucursal), 0, 1, 'L');
 
             $current_sucursal = $sucursal;
+            $current_vendedor_key = null;
             $current_origen = null;
             $sucursal_subtotal_pasajeros = 0;
             $sucursal_subtotal_valor = 0.0;
         }
 
-        // Cambio de origen
+        // Cambio de vendedor: la lista ya no sale unificada, se ve quién vendió
+        // cada boleto de la oficina y su subtotal.
+        if ($vendedorKey !== $current_vendedor_key) {
+            $cerrarOrigen();
+            $cerrarVendedor();
+
+            $pdf->SetFont('helvetica', 'B', 7.5);
+            $pdf->Cell($anchoUtil, 3.8, 'VENDEDOR: ' . strtoupper(mb_substr($vendedor, 0, 32, 'UTF-8')), 0, 1, 'L');
+
+            $current_vendedor = $vendedor;
+            $current_vendedor_key = $vendedorKey;
+            $current_origen = null;
+            $vendedor_subtotal_pasajeros = 0;
+            $vendedor_subtotal_valor = 0.0;
+        }
+
+        // Cambio de origen (punto de embarque) dentro del vendedor
         if ($origen !== $current_origen) {
-            if ($current_origen !== null) {
-                $pdf->SetFont('helvetica', 'B', 7);
-                $pdf->Cell($anchoUtil - $wVal, 3.5, 'Total ' . $current_origen . ' (' . $origen_subtotal_pasajeros . '):', 'T', 0, 'R');
-                $pdf->Cell($wVal, 3.5, '$' . number_format($origen_subtotal_valor, 2), 'T', 1, 'R');
-            }
+            $cerrarOrigen();
 
             $pdf->SetFont('helvetica', 'B', 7.5);
             $pdf->Cell($anchoUtil, 3.8, 'PUNTO EMBARQUE: ' . strtoupper($origen), 0, 1, 'L');
@@ -625,6 +673,8 @@ try {
         $precio = (float)($row['total_boleto_detalle'] ?? 0);
         $sucursal_subtotal_pasajeros++;
         $sucursal_subtotal_valor += $precio;
+        $vendedor_subtotal_pasajeros++;
+        $vendedor_subtotal_valor += $precio;
         $origen_subtotal_pasajeros++;
         $origen_subtotal_valor += $precio;
 
@@ -650,12 +700,9 @@ try {
         $pdf->Cell($wVal, 3.4, '$' . number_format($precio, 2), 0, 1, 'R');
     }
 
-    // Cerrar último origen y oficina
-    if ($current_origen !== null) {
-        $pdf->SetFont('helvetica', 'B', 7);
-        $pdf->Cell($anchoUtil - $wVal, 3.5, 'Total ' . $current_origen . ' (' . $origen_subtotal_pasajeros . '):', 'T', 0, 'R');
-        $pdf->Cell($wVal, 3.5, '$' . number_format($origen_subtotal_valor, 2), 'T', 1, 'R');
-    }
+    // Cerrar último origen, vendedor y oficina
+    $cerrarOrigen();
+    $cerrarVendedor();
     if ($current_sucursal !== null) {
         $pdf->SetFont('helvetica', 'B', 7.5);
         $pdf->Cell($anchoUtil - $wVal, 4, 'TOTAL ' . strtoupper($current_sucursal) . ' (' . $sucursal_subtotal_pasajeros . ' pas.):', 'TB', 0, 'R');
