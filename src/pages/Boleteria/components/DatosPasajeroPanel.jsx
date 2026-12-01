@@ -1,5 +1,6 @@
 import React from 'react';
 import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
+import { sanitizarIdentificacion } from '../../../utils/identificacionUtils';
 
 export const DatosPasajeroPanel = ({
   formData,
@@ -66,15 +67,15 @@ export const DatosPasajeroPanel = ({
             <input
               type="text"
               value={formData.identificacion}
-              onChange={e => onFieldChange('identificacion', e.target.value.replace(/\D/g, ''))}
+              onChange={e => onFieldChange('identificacion', sanitizarIdentificacion(e.target.value))}
               onKeyDown={e => {
                 if (e.key === 'Enter') {
                   onBuscarCI(formData.identificacion);
                 }
               }}
-              maxLength={15}
-              placeholder="Cédula"
-              title={errorIdentificacion || 'Cédula (10 dígitos) o RUC (13 dígitos)'}
+              maxLength={20}
+              placeholder="Cédula / RUC / Pasaporte"
+              title={errorIdentificacion || 'Cédula (10 dígitos), RUC (13 dígitos) o pasaporte / identificación del exterior (5 a 20 letras o números)'}
               style={{
                 ...inputStyle,
                 width: '100%',

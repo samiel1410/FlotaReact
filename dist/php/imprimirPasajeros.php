@@ -401,11 +401,26 @@ try {
     $pasajeros = [];
     $total_pasajeros = 0;
     $total_valor = 0.0;
+    // Asientos que vendió cada oficinista: se imprimen junto a su nombre para
+    // que pueda verificar de un vistazo qué asientos le corresponden aunque el
+    // despacho lo haya hecho otra persona de la misma oficina.
+    $asientos_por_vendedor = [];
+    $claveVendedorBoleto = static function ($row) {
+        $nombre = trim((string)($row['usuario_venta'] ?? ''));
+        if ($nombre === '') {
+            $nombre = 'SIN USUARIO';
+        }
+        return (string)($row['id_usuario_venta'] ?? '') . '|' . $nombre;
+    };
 
     while ($row = mysqli_fetch_assoc($result_pasajeros)) {
         $pasajeros[] = $row;
         $total_pasajeros++;
         $total_valor += (float)($row['total_boleto_detalle'] ?? 0);
+        $asientoVendedor = trim((string)($row['asiento_boleto_detalle'] ?? ''));
+        if ($asientoVendedor !== '') {
+            $asientos_por_vendedor[$claveVendedorBoleto($row)][] = $asientoVendedor;
+        }
     }
 
     // Cuadre con la hoja de despacho. La lista del turno muestra lo mismo que
@@ -603,7 +618,9 @@ try {
     $cerrarVendedor = static function () use ($pdf, $anchoUtil, $wVal, &$current_vendedor, &$vendedor_subtotal_pasajeros, &$vendedor_subtotal_valor) {
         if ($current_vendedor === null) return;
         $pdf->SetFont('helvetica', 'B', 7);
-        $pdf->Cell($anchoUtil - $wVal, 3.5, 'Subtotal ' . mb_substr($current_vendedor, 0, 26, 'UTF-8') . ' (' . $vendedor_subtotal_pasajeros . ' pas.):', 'T', 0, 'R');
+        // Nombre corto: con 26 caracteres la línea no cabía y TCPDF recortaba
+        // la "S" de "Subtotal" por la izquierda en nombres largos.
+        $pdf->Cell($anchoUtil - $wVal, 3.5, 'Subtotal ' . mb_substr($current_vendedor, 0, 20, 'UTF-8') . ' (' . $vendedor_subtotal_pasajeros . ' pas.):', 'T', 0, 'R');
         $pdf->Cell($wVal, 3.5, '$' . number_format($vendedor_subtotal_valor, 2), 'T', 1, 'R');
         $pdf->Ln(0.5);
         $current_vendedor = null;
@@ -617,7 +634,7 @@ try {
             $vendedor = 'SIN USUARIO';
         }
         // El id separa vendedores homónimos; el nombre es lo que se imprime.
-        $vendedorKey = (string)($row['id_usuario_venta'] ?? '') . '|' . $vendedor;
+        $vendedorKey = $claveVendedorBoleto($row);
 
         // Cambio de oficina
         if ($sucursal !== $current_sucursal) {
@@ -643,13 +660,20 @@ try {
         }
 
         // Cambio de vendedor: la lista ya no sale unificada, se ve quién vendió
-        // cada boleto de la oficina y su subtotal.
+        // cada boleto de la oficina, los asientos que vendió y su subtotal.
         if ($vendedorKey !== $current_vendedor_key) {
             $cerrarOrigen();
             $cerrarVendedor();
 
             $pdf->SetFont('helvetica', 'B', 7.5);
             $pdf->Cell($anchoUtil, 3.8, 'VENDEDOR: ' . strtoupper(mb_substr($vendedor, 0, 32, 'UTF-8')), 0, 1, 'L');
+
+            $asientosVendedor = $asientos_por_vendedor[$vendedorKey] ?? [];
+            if (count($asientosVendedor) > 0) {
+                sort($asientosVendedor, SORT_NATURAL);
+                $pdf->SetFont('helvetica', '', 6.8);
+                $pdf->MultiCell($anchoUtil, 3.4, 'Asientos: ' . implode(', ', $asientosVendedor), 0, 'L', false, 1);
+            }
 
             $current_vendedor = $vendedor;
             $current_vendedor_key = $vendedorKey;

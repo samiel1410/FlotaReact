@@ -57,12 +57,19 @@ export const ConfigRutasPage = () => {
     } catch { toast.error('Error al cargar rutas'); }
   }, []);
 
+  const subrutasReqRef = useRef(0);
   const fetchSubrutas = useCallback(async (idRuta) => {
+    const reqId = ++subrutasReqRef.current;
     if (!idRuta) { setSubrutas([]); return; }
     try {
       const res = await api.get(`/sub_rutas/rutasSeleccionPaginadoRuta?id_rutas=${idRuta}&limit=500`);
+      // Descartar respuestas obsoletas: si el usuario cambió de ruta mientras
+      // cargaba, la tabla no debe quedar con las subrutas de la ruta anterior.
+      if (reqId !== subrutasReqRef.current) return;
       setSubrutas(toArr(res.data?.data));
-    } catch {}
+    } catch {
+      if (reqId === subrutasReqRef.current) setSubrutas([]);
+    }
   }, []);
 
   const fetchHorariosRuta = useCallback(async (idRuta) => {
@@ -105,7 +112,12 @@ export const ConfigRutasPage = () => {
     } else { setSubrutas([]); setItinerarios([]); setViajes([]); }
   }, [selectedRoute, fetchSubrutas, fetchHorariosRuta]);
 
-  const handleSelectRoute = (route) => setSelectedRoute(route);
+  const handleSelectRoute = (route) => {
+    // Al cambiar de ruta se limpia la tabla de inmediato para que no queden
+    // (ni se puedan guardar) las subrutas de la ruta anterior.
+    setSubrutas([]);
+    setSelectedRoute(route);
+  };
 
   const openNewRoute = () => {
     setEditingRoute(null);
@@ -180,13 +192,17 @@ export const ConfigRutasPage = () => {
     setShowSubRutaModal(true);
   };
   const handleSaveSubrutaFromModal = async (data) => {
+    const isEdit = editingSubRutaIdx !== null;
     const sr = {
       ...data,
-      id_fkruta_sub_rutas: selectedRoute.id_rutas,
+      // En edición se conserva la ruta dueña de la fila; nunca la de la ruta
+      // que esté seleccionada en ese instante.
+      id_fkruta_sub_rutas: isEdit
+        ? (subrutas[editingSubRutaIdx]?.id_fkruta_sub_rutas || selectedRoute.id_rutas)
+        : selectedRoute.id_rutas,
     };
-    
+
     // Si es edición, usamos el ID existente; si no, cadena vacía
-    const isEdit = editingSubRutaIdx !== null;
     if (isEdit) {
       sr.id_sub_rutas = subrutas[editingSubRutaIdx].id_sub_rutas;
     } else {
@@ -297,12 +313,23 @@ export const ConfigRutasPage = () => {
 
   const handleSaveSubrutas = async () => {
     if (!selectedRoute) return;
+    // Cada subruta ya se guarda al crearla/editarla en el modal. Este botón
+    // solo debe insertar filas pendientes; reenviar todas las existentes
+    // reescribía su id_fkruta y las pasaba a la ruta seleccionada.
+    const pendientes = subrutas.filter(sr =>
+      !sr.id_sub_rutas ||
+      String(sr.id_sub_rutas).startsWith('nuevo') ||
+      isNaN(Number(sr.id_sub_rutas))
+    );
+    if (pendientes.length === 0) {
+      toast('Las subrutas ya están guardadas', { icon: 'info' });
+      return;
+    }
     setSaving(p => ({ ...p, subrutas: true }));
     try {
-      console.log('Enviando petición para guardar subrutas:', subrutas);
-      for (const sr of subrutas) {
+      for (const sr of pendientes) {
         const res = await api.post('/sub_rutas/insertarActualizarSubRutas', {
-          id_sub_rutas: sr.id_sub_rutas?.toString().startsWith('nuevo') ? '' : sr.id_sub_rutas,
+          id_sub_rutas: '',
           id_fkruta_sub_rutas: selectedRoute.id_rutas,
           nombre_sub_rutas: sr.nombre_sub_rutas || (getCantonNombre(sr.id_fkorigen_sub_rutas) + ' - ' + getCantonNombre(sr.id_fkdestino_sub_rutas)),
           valor_sub_rutas: sr.valor_sub_rutas || 0, id_fkorigen_sub_rutas: sr.id_fkorigen_sub_rutas || '',
@@ -311,7 +338,7 @@ export const ConfigRutasPage = () => {
           fecha_salida: sr.fecha_salida || new Date().toISOString().split('T')[0],
           hora_salida: sr.hora_salida || new Date().toTimeString().split(' ')[0],
         });
-        console.log(`Respuesta de guardar subruta ${sr.nombre_sub_rutas}:`, res.data);
+        if (!res.data?.success) throw new Error(res.data?.error || 'Error al guardar subruta');
       }
       toast.success('Subrutas guardadas');
       await fetchSubrutas(selectedRoute.id_rutas);
@@ -432,6 +459,7 @@ export const ConfigRutasPage = () => {
             <div className="flex items-center gap-3 text-sm">
               <i className="fas fa-route text-indigo-600" />
               <span className="font-semibold text-indigo-800">{selectedRoute.nombre_rutas || selectedRoute.rut_nombre}</span>
+              <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-[10px] font-mono font-bold text-indigo-500">#{selectedRoute.id_rutas}</span>
               <span className="text-indigo-500">|</span>
               <span className="text-indigo-600">{selectedRoute.origen_nombre || selectedRoute.rut_origen || getCantonNombre(selectedRoute.id_fkorigen_rutas) || '-'} → {selectedRoute.destino_nombre || selectedRoute.rut_destino || getCantonNombre(selectedRoute.id_fkdestino_rutas) || '-'}</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-600">{subrutas.length} subrutas</span>
@@ -484,7 +512,10 @@ export const ConfigRutasPage = () => {
                   >
                     <td className="px-4 py-2.5 font-semibold text-slate-800">{r.origen_nombre || r.rut_origen || getCantonNombre(r.id_fkorigen_rutas) || '-'}</td>
                     <td className="px-4 py-2.5 font-semibold text-slate-800">{r.destino_nombre || r.rut_destino || getCantonNombre(r.id_fkdestino_rutas) || '-'}</td>
-                    <td className="px-4 py-2.5 text-slate-500">{r.nombre_rutas || r.rut_nombre}</td>
+                    <td className="px-4 py-2.5 text-slate-500">
+                      {r.nombre_rutas || r.rut_nombre}
+                      <span className="ml-1.5 px-1 py-0.5 rounded bg-slate-100 text-[10px] font-mono text-slate-400" title="ID de ruta">#{r.id_rutas}</span>
+                    </td>
                     <td className="px-4 py-2.5 text-center">
                       {(r.estado_rutas == 1 || r.estado_ruta == 1)
                         ? <i className="fas fa-check-circle text-emerald-500 text-sm" />

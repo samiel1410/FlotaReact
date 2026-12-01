@@ -143,7 +143,17 @@ export const CambiarBusModal = ({ isOpen, onClose, viajeId, currentBusId, curren
       });
       if (response.data?.success) {
         toast.success('Bus y personal actualizados correctamente');
-        if (onCambioExitoso) onCambioExitoso({ id_bus: selectedBus, id_chofer: selectedChofer });
+        // Se devuelve el disco y la capacidad del bus elegido para que el
+        // footer y la frecuencia del viaje se actualicen de inmediato.
+        const busElegido = buses.find(b => String(b.id_buses || b.id) === String(selectedBus));
+        if (onCambioExitoso) {
+          onCambioExitoso({
+            id_bus: selectedBus,
+            id_chofer: selectedChofer,
+            disco: busElegido?.disco_buses ?? busElegido?.codigo_buses ?? undefined,
+            capacidad: busElegido?.capacidad_buses ?? undefined
+          });
+        }
         onClose();
       } else {
         const msg = response.data?.error || response.data?.message || 'Error al actualizar';

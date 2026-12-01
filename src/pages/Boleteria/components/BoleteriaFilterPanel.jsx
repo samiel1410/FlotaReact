@@ -5,6 +5,7 @@ import { DateRangePicker } from '../../../components/common/DateRangePicker';
 import { BusquedaRutaModal } from '../../Buseros/components/BusquedaRutaModal';
 import { BusquedaPersonalModal } from '../../Buseros/components/BusquedaPersonalModal';
 import { BusquedaBusModal } from '../../Despacho/components/BusquedaBusModal';
+import { sanitizarIdentificacion } from '../../../utils/identificacionUtils';
 import '../../Guias/components/GuiasFilterPanel.css'; // Reutilizamos estilos base
 
 const MESES = [
@@ -160,14 +161,14 @@ export const BoleteriaFilterPanel = ({ onSearch, onSriLote }) => {
           </div>
 
           <div className="form-group">
-            <label><i className="fas fa-id-card" style={{ color: '#e67e22', marginRight: 4 }}></i> RUC / CI</label>
+            <label><i className="fas fa-id-card" style={{ color: '#e67e22', marginRight: 4 }}></i> RUC / CI / Pasaporte</label>
             <input
               type="text"
               name="identificacion"
               value={formData.identificacion}
-              onChange={e => setFormData({ ...formData, identificacion: e.target.value.replace(/\D/g, '') })}
-              placeholder="Ej: 1804699799"
-              maxLength="13"
+              onChange={e => setFormData({ ...formData, identificacion: sanitizarIdentificacion(e.target.value) })}
+              placeholder="Ej: 1804699799 o AB123456"
+              maxLength="20"
             />
           </div>
 

@@ -2,12 +2,32 @@ import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { clienteApi } from '../../../config/axios';
 import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
+import {
+  inferirTipoIdentificacionCliente,
+  maxLengthIdentificacion,
+  normalizarTipoIdentificacion,
+  sanitizarIdentificacion,
+  tipoIdentificacionACodigo,
+  validarIdentificacion as validarDocumentoIdentificacion,
+} from '../../../utils/identificacionUtils';
 
 const TIPOS_IDENTIFICACION = [
   { value: 'Cedula', label: 'Cédula' },
   { value: 'RUC', label: 'RUC' },
   { value: 'Pasaporte', label: 'Pasaporte' },
+  { value: 'Exterior', label: 'Extranjero (Identificación del exterior)' },
 ];
+
+// Código corto de la utilidad ('C'/'R'/'P'/'E') → valor del combo del modal.
+const TIPO_MODAL_POR_CODIGO = {
+  C: 'Cedula',
+  R: 'RUC',
+  P: 'Pasaporte',
+  E: 'Exterior',
+};
+
+const tipoParaModal = (identificacion, tipo = null) =>
+  TIPO_MODAL_POR_CODIGO[inferirTipoIdentificacionCliente(identificacion, tipo)] || 'Cedula';
 
 export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteInicial, identificacionInicial = '', isForcedEdit = false }) => {
   const [tipoIdentificacion, setTipoIdentificacion] = useState('Cedula');
@@ -24,14 +44,14 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
   useEffect(() => {
     if (!isOpen) return;
     if (clienteInicial) {
-      // Determinar tipo de identificación
-      const id = clienteInicial.identificacion_cliente || clienteInicial.identificacion || '';
-      const soloDigitos = id.replace(/\D/g, '');
-      let tipo = 'Cedula';
-      if (soloDigitos.length === 13) tipo = 'RUC';
-      else if (id.length >= 5 && isNaN(id)) tipo = 'Pasaporte';
+      // El backend devuelve la etiqueta ('CÉDULA', 'PASAPORTE',
+      // 'IDENTIFICACIÓN DEL EXTERIOR'…) o el código SRI ('05', '06', '08').
+      const id = String(clienteInicial.identificacion_cliente || clienteInicial.identificacion || '')
+        .trim()
+        .toUpperCase();
+      const tipoGuardado = normalizarTipoIdentificacion(clienteInicial.tipo_identificacion_cliente);
 
-      setTipoIdentificacion(clienteInicial.tipo_identificacion_cliente || tipo);
+      setTipoIdentificacion(tipoParaModal(id, tipoGuardado));
       setIdentificacion(id);
       setNombres(clienteInicial.nombre_cliente || clienteInicial.nombres || '');
       setDireccion(clienteInicial.direccion_cliente || clienteInicial.direccion || '');
@@ -41,10 +61,11 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
       setValidacionId(null);
     } else {
       resetForm();
-      // Precarga solo la identificación (sin modo edición) al crear desde la búsqueda fallida
-      const ci = String(identificacionInicial || '').replace(/\D/g, '');
+      // Precarga la identificación buscada (cédula, RUC o pasaporte) sin
+      // descartar letras: los documentos de extranjeros son alfanuméricos.
+      const ci = String(identificacionInicial || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (ci) {
-        setTipoIdentificacion(ci.length === 13 ? 'RUC' : 'Cedula');
+        setTipoIdentificacion(tipoParaModal(ci));
         setIdentificacion(ci);
       }
     }
@@ -65,52 +86,52 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
 
   const validarIdentificacion = (tipo, valor) => {
     if (!valor) return null;
-    const soloDigitos = valor.replace(/\D/g, '');
-    switch (tipo) {
-      case 'Cedula':
-        if (soloDigitos.length !== 10) return { valido: false, msg: `La cédula debe tener 10 dígitos (tiene ${soloDigitos.length})` };
-        return { valido: true, msg: 'Cédula válida' };
-      case 'RUC':
-        if (soloDigitos.length !== 13) return { valido: false, msg: `El RUC debe tener 13 dígitos (tiene ${soloDigitos.length})` };
-        return { valido: true, msg: 'RUC válido' };
-      case 'Pasaporte':
-        if (valor.length < 5) return { valido: false, msg: `Debe tener al menos 5 caracteres (tiene ${valor.length})` };
-        return { valido: true, msg: 'Pasaporte válido' };
-      default:
-        return null;
-    }
+    const resultado = validarDocumentoIdentificacion(valor, tipo);
+    return { valido: resultado.valido, msg: resultado.mensaje };
   };
 
+  // Solo se deduce cédula/RUC cuando el usuario no eligió explícitamente un
+  // documento de extranjero: si eligió Pasaporte/Exterior, su elección manda
+  // (un pasaporte puede ser solo numérico y no tener 10 ni 13 dígitos).
   const getEffectiveTipo = (id, currentTipo) => {
-    const soloDigitos = id.replace(/\D/g, '');
-    if (soloDigitos.length === 10) return 'Cedula';
-    if (soloDigitos.length === 13) return 'RUC';
+    if (currentTipo === 'Pasaporte' || currentTipo === 'Exterior') return currentTipo;
+    const valor = String(id ?? '').trim();
+    // Si aparece una letra es un pasaporte / documento del exterior, aunque
+    // el combo esté en Cédula: así se puede pegar el pasaporte directamente.
+    if (/[A-Za-z]/.test(valor)) return 'Pasaporte';
+    if (/^\d{13}$/.test(valor)) return 'RUC';
+    if (/^\d{10}$/.test(valor)) return 'Cedula';
     return currentTipo;
   };
 
   const handleIdentificacionChange = (e) => {
-    const val = e.target.value;
+    const effectiveTipo = getEffectiveTipo(e.target.value, tipoIdentificacion);
+    const val = sanitizarIdentificacion(e.target.value, effectiveTipo)
+      .slice(0, maxLengthIdentificacion(effectiveTipo));
     setIdentificacion(val);
-    const effectiveTipo = getEffectiveTipo(val, tipoIdentificacion);
     if (effectiveTipo !== tipoIdentificacion) setTipoIdentificacion(effectiveTipo);
     setValidacionId(validarIdentificacion(effectiveTipo, val));
   };
 
   const handleTipoChange = (e) => {
     const nuevoTipo = e.target.value;
+    const valor = sanitizarIdentificacion(identificacion, nuevoTipo)
+      .slice(0, maxLengthIdentificacion(nuevoTipo));
     setTipoIdentificacion(nuevoTipo);
-    setValidacionId(validarIdentificacion(nuevoTipo, identificacion));
+    setIdentificacion(valor);
+    setValidacionId(validarIdentificacion(nuevoTipo, valor));
   };
 
-  const getMaxLength = () => {
-    if (tipoIdentificacion === 'Cedula') return 10;
-    if (tipoIdentificacion === 'RUC') return 13;
-    return 20;
-  };
+  const getMaxLength = () => maxLengthIdentificacion(tipoIdentificacion);
 
   const handleGuardar = async () => {
     console.log('[NuevoClienteModal] Guardar cliente:', { tipoIdentificacion, identificacion, nombres, direccion, celular, correo, fechaNacimiento });
     if (!identificacion) { console.log('[NuevoClienteModal] ⛔ Validación: falta identificación'); toast.error('Ingrese la identificación'); return; }
+    const validacionDocumento = validarIdentificacion(tipoIdentificacion, identificacion);
+    if (validacionDocumento && !validacionDocumento.valido) {
+      toast.error(validacionDocumento.msg);
+      return;
+    }
     if (!nombres) { console.log('[NuevoClienteModal] ⛔ Validación: falta nombre'); toast.error('Ingrese los nombres'); return; }
     if (correo) {
       const validacionCorreo = validarCorreo(correo);
@@ -123,8 +144,11 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
 
     setSaving(true);
     try {
+      // El directorio de clientes guarda el código SRI (05 cédula, 04 RUC,
+      // 06 pasaporte, 08 exterior) y así lo devuelve en las búsquedas.
+      const tipoIdentificacionCodigo = tipoIdentificacionACodigo(tipoIdentificacion) || tipoIdentificacion;
       const body = {
-        tipo_identificacion_cliente: tipoIdentificacion,
+        tipo_identificacion_cliente: tipoIdentificacionCodigo,
         identificacion_cliente: identificacion,
         nombre_cliente: nombres,
         direccion_cliente: direccion,
@@ -150,6 +174,7 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
             const nuevoCliente = {
               id_cliente: existing.id_cliente,
               identificacion_cliente: identificacion,
+              tipo_identificacion_cliente: existing.tipo_identificacion_cliente || tipoIdentificacionCodigo,
               nombre_cliente: existing.nombre_cliente,
               direccion_cliente: existing.direccion_cliente,
               telefono_cliente: existing.telefono_cliente,
@@ -166,6 +191,7 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
         const nuevoCliente = {
           id_cliente: clienteData?.id_cliente || data.id_cliente,
           identificacion_cliente: identificacion,
+          tipo_identificacion_cliente: clienteData?.tipo_identificacion_cliente || tipoIdentificacionCodigo,
           nombre_cliente: nombres,
           direccion_cliente: direccion,
           telefono_cliente: celular,

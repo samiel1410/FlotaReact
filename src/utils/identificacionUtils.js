@@ -230,33 +230,78 @@ export const validarRucEcuatoriano = (ruc) => {
 
 /**
  * Validación estricta del documento del cliente para la venta de boletos:
- * cédula (10 dígitos) o RUC (13) con dígito verificador, más los números
- * genéricos de consumidor final. El campo del boleto solo se revisaba "no
- * vacío", así que con dos dígitos ya dejaba seleccionar asientos y vender.
+ * cédula (10 dígitos) o RUC (13) con dígito verificador, los números
+ * genéricos de consumidor final y pasaporte / identificación del exterior
+ * (5 a 20 letras o números) para personas extranjeras.
+ *
+ * `tipo` permite declarar explícitamente que el documento es de un extranjero
+ * aunque sea solo numérico (documentos de otros países no tienen por qué
+ * medir 10 ni 13 dígitos ni cumplir el dígito verificador ecuatoriano).
  */
-export const validarDocumentoVenta = (identificacion) => {
+export const validarDocumentoVenta = (identificacion, tipo = null) => {
   const valor = String(identificacion ?? '').trim();
+  const tipoNormalizado = normalizarTipoIdentificacion(tipo);
+  const esExtranjero = tipoNormalizado === 'PASAPORTE' || tipoNormalizado === 'EXTERIOR';
+
   if (!valor) {
-    return { valido: false, tipo: null, mensaje: 'Ingrese la cédula o RUC del cliente.' };
+    return {
+      valido: false,
+      tipo: null,
+      esExtranjero: false,
+      mensaje: 'Ingrese la cédula, RUC o pasaporte del cliente.'
+    };
   }
+
+  if (esExtranjero) {
+    if (/^[A-Za-z0-9]{5,20}$/.test(valor)) {
+      return {
+        valido: true,
+        tipo: tipoNormalizado,
+        esExtranjero: true,
+        mensaje: 'Pasaporte / identificación del exterior válida.'
+      };
+    }
+    return {
+      valido: false,
+      tipo: tipoNormalizado,
+      esExtranjero: true,
+      mensaje: 'El pasaporte o identificación del exterior debe tener entre 5 y 20 letras o números.'
+    };
+  }
+
+  // Sin tipo explícito, cualquier documento alfanumérico es un pasaporte.
   if (!esSoloDigitos(valor)) {
-    return { valido: false, tipo: null, mensaje: 'La cédula o RUC debe contener solo números.' };
+    if (/^[A-Za-z0-9]{5,20}$/.test(valor)) {
+      return {
+        valido: true,
+        tipo: 'PASAPORTE',
+        esExtranjero: true,
+        mensaje: 'Pasaporte válido.'
+      };
+    }
+    return {
+      valido: false,
+      tipo: null,
+      esExtranjero: false,
+      mensaje: 'La cédula o RUC debe contener solo números. Si es extranjero, ingrese el pasaporte (5 a 20 letras o números).'
+    };
   }
   if (/^9{10}$/.test(valor) || /^9{13}$/.test(valor)) {
-    return { valido: true, tipo: 'CONSUMIDOR_FINAL', mensaje: 'Consumidor final.' };
+    return { valido: true, tipo: 'CONSUMIDOR_FINAL', esExtranjero: false, mensaje: 'Consumidor final.' };
   }
   if (valor.length === 10) {
     const resultado = validarCedulaEcuatoriana(valor);
-    return { valido: resultado.valido, tipo: 'CEDULA', mensaje: resultado.mensaje };
+    return { valido: resultado.valido, tipo: 'CEDULA', esExtranjero: false, mensaje: resultado.mensaje };
   }
   if (valor.length === 13) {
     const resultado = validarRucEcuatoriano(valor);
-    return { valido: resultado.valido, tipo: 'RUC', mensaje: resultado.mensaje };
+    return { valido: resultado.valido, tipo: 'RUC', esExtranjero: false, mensaje: resultado.mensaje };
   }
   return {
     valido: false,
     tipo: null,
-    mensaje: `La cédula debe tener 10 dígitos y el RUC 13 (se ingresaron ${valor.length}).`
+    esExtranjero: false,
+    mensaje: `La cédula debe tener 10 dígitos y el RUC 13 (se ingresaron ${valor.length}). Si es extranjero, ingrese el pasaporte (5 a 20 letras o números).`
   };
 };
 

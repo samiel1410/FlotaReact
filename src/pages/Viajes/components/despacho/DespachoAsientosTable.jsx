@@ -10,20 +10,50 @@ export const DespachoAsientosTable = ({ asientos, mostrarSucursalColumna = true 
     }, 0);
   }, [ocupados]);
 
-  // Agrupar por oficina cuando se muestra la lista
+  // Agrupar por oficina y, dentro de cada oficina, por vendedor. Así se ve
+  // quién vendió cada asiento aunque el despacho lo haga otra persona de la
+  // misma sucursal.
   const gruposPorSucursal = useMemo(() => {
     const grupos = new Map();
     ocupados.forEach((a) => {
       const p = a.pasajero || {};
       const nom = a.nombre_sucursal || p.nombre_sucursal || 'Oficina Principal';
+      const vendedor = String(p.usuario_venta || a.usuario_venta || '').trim() || 'SIN USUARIO';
+      const vendedorId = Number(p.id_usuario_venta ?? a.id_usuario_venta ?? a.id_usuario_boleto ?? 0) || 0;
+      const vendedorKey = `${vendedorId}|${vendedor}`;
+      const precio = parseFloat(p.precio ?? a.total_boleto_detalle ?? 0) || 0;
+
       if (!grupos.has(nom)) {
-        grupos.set(nom, { nombre: nom, items: [], subtotal: 0 });
+        grupos.set(nom, { nombre: nom, items: [], subtotal: 0, vendedores: new Map() });
       }
       const g = grupos.get(nom);
       g.items.push(a);
-      g.subtotal += parseFloat(p.precio ?? a.total_boleto_detalle ?? 0);
+      g.subtotal += precio;
+
+      if (!g.vendedores.has(vendedorKey)) {
+        g.vendedores.set(vendedorKey, { key: vendedorKey, nombre: vendedor, items: [], subtotal: 0, asientos: [] });
+      }
+      const v = g.vendedores.get(vendedorKey);
+      v.items.push(a);
+      v.subtotal += precio;
+      const asiento = String(a.numero ?? '').trim();
+      if (asiento !== '') v.asientos.push(asiento);
     });
-    return Array.from(grupos.values());
+    return Array.from(grupos.values()).map((g) => {
+      const vendedores = Array.from(g.vendedores.values());
+      let offset = 0;
+      vendedores.forEach((v) => {
+        v.asientos.sort((a, b) => {
+          const na = parseInt(a, 10);
+          const nb = parseInt(b, 10);
+          if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na - nb;
+          return String(a).localeCompare(String(b), 'es', { numeric: true });
+        });
+        v.offset = offset;
+        offset += v.items.length;
+      });
+      return { ...g, vendedores };
+    });
   }, [ocupados]);
 
   if (ocupados.length === 0) {
@@ -82,40 +112,67 @@ export const DespachoAsientosTable = ({ asientos, mostrarSucursalColumna = true 
                   </tr>
                 )}
 
-                {grupo.items.map((a, i) => {
-                  const p = a.pasajero || {};
-                  const sucursalNombre = a.nombre_sucursal || p.nombre_sucursal || 'Oficina Principal';
-                  const rowNumber = runningIndex + i + 1;
-
-                  return (
-                    <tr key={`${grupo.nombre}-${i}`} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-4 py-2 text-center text-slate-400 font-mono text-[11px]">{rowNumber}</td>
-                      <td className="px-4 py-2 text-center">
-                        <span className="bg-blue-600 text-white font-mono font-black px-2.5 py-0.5 rounded-md text-[11px] shadow-sm">
-                          {a.numero || '-'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2 font-bold text-slate-900">
-                        {p.nombre || <span className="text-slate-400 font-normal">Sin nombre</span>}
-                      </td>
-                      <td className="px-4 py-2 text-slate-600 font-mono text-[11px]">
-                        {p.cedula || <span className="text-slate-300">-</span>}
-                      </td>
-                      <td className="px-4 py-2">
-                        <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-md">
-                          <i className="fas fa-building text-[9px] text-blue-500" />
-                          {sucursalNombre}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2 text-slate-600 font-medium">
-                        {p.destino || <span className="text-slate-300">-</span>}
-                      </td>
-                      <td className="px-4 py-2 text-right font-black font-mono text-emerald-600 text-[12px]">
-                        ${parseFloat(p.precio || 0).toFixed(2)}
+                {grupo.vendedores.map((vendedor) => (
+                  <React.Fragment key={`${grupo.nombre}-${vendedor.key}`}>
+                    <tr className="bg-indigo-50/60 border-y border-indigo-100">
+                      <td colSpan={7} className="px-4 py-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                          <div className="flex items-center gap-2">
+                            <i className="fas fa-user-tie text-indigo-600 text-[10px]" />
+                            <span className="text-[11px] font-extrabold text-indigo-900 uppercase tracking-wide">
+                              Vendedor: {vendedor.nombre}
+                            </span>
+                            <span className="bg-white text-indigo-800 text-[10px] font-black px-2 py-0.2 rounded-full border border-indigo-200">
+                              {vendedor.items.length} pax
+                            </span>
+                          </div>
+                          <span className="font-mono text-emerald-700 text-[11px] font-black">
+                            Subtotal: ${vendedor.subtotal.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-indigo-800/90 font-medium">
+                          <i className="fas fa-chair text-[9px] text-indigo-500 mr-1" />
+                          Asientos: <b className="font-mono">{vendedor.asientos.length > 0 ? vendedor.asientos.join(', ') : '-'}</b>
+                        </div>
                       </td>
                     </tr>
-                  );
-                })}
+
+                    {vendedor.items.map((a, i) => {
+                      const p = a.pasajero || {};
+                      const sucursalNombre = a.nombre_sucursal || p.nombre_sucursal || 'Oficina Principal';
+                      const rowNumber = runningIndex + vendedor.offset + i + 1;
+
+                      return (
+                        <tr key={`${grupo.nombre}-${vendedor.key}-${i}`} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-4 py-2 text-center text-slate-400 font-mono text-[11px]">{rowNumber}</td>
+                          <td className="px-4 py-2 text-center">
+                            <span className="bg-blue-600 text-white font-mono font-black px-2.5 py-0.5 rounded-md text-[11px] shadow-sm">
+                              {a.numero || '-'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 font-bold text-slate-900">
+                            {p.nombre || <span className="text-slate-400 font-normal">Sin nombre</span>}
+                          </td>
+                          <td className="px-4 py-2 text-slate-600 font-mono text-[11px]">
+                            {p.cedula || <span className="text-slate-300">-</span>}
+                          </td>
+                          <td className="px-4 py-2">
+                            <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                              <i className="fas fa-building text-[9px] text-blue-500" />
+                              {sucursalNombre}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 text-slate-600 font-medium">
+                            {p.destino || <span className="text-slate-300">-</span>}
+                          </td>
+                          <td className="px-4 py-2 text-right font-black font-mono text-emerald-600 text-[12px]">
+                            ${parseFloat(p.precio || 0).toFixed(2)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </React.Fragment>
+                ))}
 
                 {tieneMultiplesOficinas && (
                   <tr className="bg-slate-50/70 border-b border-slate-200 font-bold text-[11px] text-slate-700">

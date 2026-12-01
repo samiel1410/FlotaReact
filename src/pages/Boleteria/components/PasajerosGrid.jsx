@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { clienteApi } from '../../../config/axios';
+import { sanitizarIdentificacion } from '../../../utils/identificacionUtils';
 import toast from 'react-hot-toast';
 
 const TARIFAS = [
@@ -128,9 +129,12 @@ export const PasajerosGrid = ({ pasajeros, onChange, destinosViaje, onTotalesCha
   const ultimaBusquedaRef = useRef({});
 
   const buscarClientePorCI = async (asiento, cedula) => {
-    if (!cedula || cedula.length < 10) return;
+    const documento = String(cedula ?? '').trim().toUpperCase();
+    // Cédula/RUC (10/13 dígitos) o pasaporte / identificación del exterior
+    // (5 a 20 letras o números): antes solo se buscaba con 10+ dígitos.
+    if (!/^[A-Z0-9]{5,20}$/.test(documento)) return;
     // Evitar búsqueda duplicada para el mismo asiento/misma cédula (solo si ya fue exitosa)
-    const key = `${asiento}-${cedula}`;
+    const key = `${asiento}-${documento}`;
     if (ultimaBusquedaRef.current[key]) return;
 
     const toastId = toast.loading(`Buscando cliente para asiento ${asiento}...`);
@@ -148,7 +152,7 @@ export const PasajerosGrid = ({ pasajeros, onChange, destinosViaje, onTotalesCha
 
     try {
       const res = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
-        params: { identificacion_busqueda: cedula }
+        params: { identificacion_busqueda: documento }
       });
       if (res.data?.success && res.data?.total > 0) {
         const c = res.data.data[0];
@@ -223,15 +227,25 @@ export const PasajerosGrid = ({ pasajeros, onChange, destinosViaje, onTotalesCha
                   <input
                     type="text"
                     value={p.cedula || ''}
-                    onChange={e => handleInputChange(p.asiento, 'cedula', e.target.value)}
+                    onChange={e => handleInputChange(
+                      p.asiento,
+                      'cedula',
+                      sanitizarIdentificacion(e.target.value).slice(0, 20)
+                    )}
                     onKeyDown={e => e.key === 'Enter' && handleBuscarCliente(p.asiento, p.cedula)}
                     onBlur={e => {
-                      const val = e.target.value;
-                      if (val && val.length >= 10) {
+                      const val = e.target.value.trim().toUpperCase();
+                      // Al salir del campo solo se busca cuando el documento ya
+                      // está completo: cédula (10), RUC (13) o pasaporte con
+                      // letras (5 a 20). Evita buscar mientras se escribe.
+                      if (/^[A-Z0-9]{5,20}$/.test(val)
+                        && (/[A-Z]/.test(val) || val.length === 10 || val.length === 13)) {
                         handleBuscarCliente(p.asiento, val);
                       }
                     }}
-                    placeholder="C.I."
+                    maxLength={20}
+                    placeholder="C.I. / Pasaporte"
+                    title="Cédula (10 dígitos), RUC (13 dígitos) o pasaporte / identificación del exterior (5 a 20 letras o números)"
                     style={{ width: '100%', padding: '4px 6px', border: '1px solid #cbd5e1', borderRadius: '4px', fontSize: '11px' }}
                   />
                 </td>

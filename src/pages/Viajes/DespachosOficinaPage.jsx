@@ -137,7 +137,7 @@ export const DespachosOficinaPage = () => {
 
   const totalPages = Math.ceil(total / limit);
   const conceptosColumnas = conceptos.map((c) => c.concepto);
-  const totalColumnasDespachos = 12 + conceptosColumnas.length;
+  const totalColumnasDespachos = 13 + conceptosColumnas.length;
 
   const irPagina = (nueva) => {
     if (nueva < 1 || nueva > totalPages || nueva === page) return;
@@ -310,6 +310,7 @@ export const DespachosOficinaPage = () => {
                     ))}
                     <th className="px-3 py-3 text-right">Total retenido</th>
                     <th className="px-3 py-3 text-right">Entrega</th>
+                    <th className="px-3 py-3 text-center">Pago</th>
                     <th className="px-3 py-3 text-center">Estado</th>
                     <th className="px-2 py-3 text-center w-10"></th>
                   </tr>
@@ -364,6 +365,22 @@ export const DespachosOficinaPage = () => {
                             <td className="px-3 py-2.5 text-right font-bold text-rose-700">{money(d.total_retenido)}</td>
                             <td className="px-3 py-2.5 text-right font-black text-emerald-700">{money(d.entrega)}</td>
                             <td className="px-3 py-2.5 text-center">
+                              {d.metodo_pago === 'TRANSFERENCIA' ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-blue-100 text-blue-800"
+                                  title={`N° comprobante: ${d.numero_comprobante || '-'}`}
+                                >
+                                  <i className="fas fa-building-columns" style={{ fontSize: 8 }}></i> TRANSF.
+                                </span>
+                              ) : d.metodo_pago === 'EFECTIVO' ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-black bg-emerald-100 text-emerald-800">
+                                  <i className="fas fa-money-bill-wave" style={{ fontSize: 8 }}></i> EFECT.
+                                </span>
+                              ) : (
+                                <span className="text-slate-300 text-[10px]">—</span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-center">
                               <span className="inline-block px-2 py-0.5 rounded-full text-[9px] font-black bg-amber-100 text-amber-800">
                                 Despachado
                               </span>
@@ -397,6 +414,42 @@ export const DespachosOficinaPage = () => {
                                     <div><span className="font-bold text-slate-500">Ruta:</span> {d.nombre_rutas || '-'}</div>
                                     <div><span className="font-bold text-slate-500">Chofer:</span> {d.chofer || 'Sin asignar'}</div>
                                     <div><span className="font-bold text-slate-500">Motivo:</span> {d.motivo_despacho_viaje || '-'}</div>
+                                    <div>
+                                      <span className="font-bold text-slate-500">Forma de pago:</span>{' '}
+                                      {d.metodo_pago === 'TRANSFERENCIA' ? (
+                                        <span className="font-bold text-blue-700">Transferencia</span>
+                                      ) : d.metodo_pago === 'EFECTIVO' ? (
+                                        <span className="font-bold text-emerald-700">Efectivo</span>
+                                      ) : (
+                                        <span className="text-slate-400">No registrada</span>
+                                      )}
+                                    </div>
+                                    {d.entrega_declarada !== null && d.entrega_declarada !== undefined && (
+                                      <div>
+                                        <span className="font-bold text-slate-500">Entrega declarada:</span>{' '}
+                                        <span className="font-black text-slate-700">{money(d.entrega_declarada)}</span>
+                                      </div>
+                                    )}
+                                    {d.metodo_pago === 'TRANSFERENCIA' && (
+                                      <>
+                                        <div><span className="font-bold text-slate-500">N° comprobante:</span> {d.numero_comprobante || '-'}</div>
+                                        <div>
+                                          <span className="font-bold text-slate-500">Comprobante:</span>{' '}
+                                          {d.ruta_comprobante ? (
+                                            <a
+                                              href={`${import.meta.env.VITE_URL_BASE || window.location.origin}/${d.ruta_comprobante}`}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="text-indigo-600 font-bold underline"
+                                            >
+                                              <i className="fas fa-image mr-1"></i>Ver foto
+                                            </a>
+                                          ) : (
+                                            <span className="text-slate-400">Sin foto</span>
+                                          )}
+                                        </div>
+                                      </>
+                                    )}
                                     <div>
                                       <span className="font-bold text-slate-500">Origen del despacho:</span>{' '}
                                       {d.es_automatico ? (

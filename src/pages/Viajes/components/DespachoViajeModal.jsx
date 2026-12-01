@@ -4,6 +4,7 @@ import { api } from '../../../config/axios';
 import ViajesService from '../../../services/viajes.service';
 import { buildPdfUrl } from '../../../utils/pdfUrlUtils';
 import { useAuth } from '../../../context/AuthContext';
+import { DatosPagoDespacho } from './despacho/DatosPagoDespacho';
 
 // Margen para centavos de redondeo (venta por cabecera vs. suma de detalles).
 // Debe coincidir con el que valida el backend en despacharViajesClases.
@@ -29,6 +30,9 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
     nombre_chofer: '',
     nombre_auxiliar: '',
     tarifa: '',
+    metodo_pago: '',
+    numero_comprobante: '',
+    imagen_comprobante: '',
     recorrido: '',
     motivo: '',
     aprobado: '',
@@ -53,6 +57,9 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
   const entregaExtra = Boolean(detalle) && montoIngresado && montoEntrega - TOLERANCIA_ENTREGA > entregaEsperada;
   const autorizacionValida = Boolean(form.aprobado) && String(form.aprobado) !== idOperador;
   const faltaAutorizacion = entregaExtra && !autorizacionValida;
+  const esTransferencia = form.metodo_pago === 'TRANSFERENCIA';
+  const pagoCompleto = Boolean(form.metodo_pago)
+    && (!esTransferencia || (String(form.numero_comprobante || '').trim() !== '' && Boolean(form.imagen_comprobante)));
 
   useEffect(() => {
     const loadData = async () => {
@@ -105,6 +112,20 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
   };
 
   const handleDespachar = async () => {
+    if (!form.metodo_pago) {
+      toast.error('Seleccione la forma de pago: efectivo o transferencia');
+      return;
+    }
+    if (form.metodo_pago === 'TRANSFERENCIA') {
+      if (!String(form.numero_comprobante || '').trim()) {
+        toast.error('Ingrese el número de comprobante de la transferencia');
+        return;
+      }
+      if (!form.imagen_comprobante) {
+        toast.error('Suba la foto del comprobante de la transferencia');
+        return;
+      }
+    }
     const monto = parseFloat(form.tarifa);
     if (!Number.isFinite(monto) || monto < 0) {
       toast.error('Ingrese el dinero que entrega el oficinista');
@@ -144,6 +165,9 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
         fecha_salida: form.fecha_salida,
         hora_salida: form.hora_salida,
         recorrido: form.recorrido || '',
+        metodo_pago: form.metodo_pago,
+        numero_comprobante: esTransferencia ? form.numero_comprobante.trim() : '',
+        imagen_comprobante: esTransferencia ? form.imagen_comprobante : '',
       });
       if (res.data?.success) {
         toast.success('Viaje despachado exitosamente');
@@ -315,57 +339,54 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
             </div>
           )}
 
-          {/* Dinero a entregar + autorización.
-              El oficinista entrega lo que físicamente tiene: no puede ser
-              menor al neto del turno; si entrega más, otro usuario autoriza. */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className={labelCls}>Dinero a entregar</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-black pointer-events-none">$</span>
-                <input type="number" inputMode="decimal" min="0" step="0.01" value={form.tarifa}
-                  onChange={e => setForm(f => ({ ...f, tarifa: e.target.value }))}
-                  className={`${inputCls} pl-6 ${entregaIncompleta ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}
-                  placeholder="0.00" />
-              </div>
-              <p className="mt-1 text-[9px] font-semibold text-slate-400">
-                Neto del turno: <span className="text-slate-600">${entregaEsperada.toFixed(2)}</span>
-                {' '}· puede entregar igual o más, nunca menos
+          {/* Forma de pago + dinero a entregar + autorización.
+              El oficinista elige si entrega en efectivo o por transferencia.
+              En transferencia se exige número y foto del comprobante.
+              El monto no puede ser menor al neto del turno; si entrega más,
+              otro usuario autoriza. */}
+          <div className="rounded-xl border border-slate-200 p-3">
+            <DatosPagoDespacho
+              metodoPago={form.metodo_pago}
+              onMetodoPagoChange={(valor) => setForm(f => ({ ...f, metodo_pago: valor }))}
+              monto={form.tarifa}
+              onMontoChange={(valor) => setForm(f => ({ ...f, tarifa: valor }))}
+              numeroComprobante={form.numero_comprobante}
+              onNumeroComprobanteChange={(valor) => setForm(f => ({ ...f, numero_comprobante: valor }))}
+              imagenComprobante={form.imagen_comprobante}
+              onImagenComprobanteChange={(dataUrl) => setForm(f => ({ ...f, imagen_comprobante: dataUrl }))}
+              montoLabel="Dinero a entregar"
+              montoHint={`Neto del turno: $${entregaEsperada.toFixed(2)} · puede entregar igual o más, nunca menos`}
+              montoError={entregaIncompleta ? `No puede entregar menos de $${entregaEsperada.toFixed(2)}` : null}
+              disabled={loading}
+            />
+            {entregaExtra && (
+              <p className="mt-2 text-[10px] font-bold text-amber-700">
+                <i className="fas fa-shield-halved mr-1" />
+                Entrega extra de ${(montoEntrega - entregaEsperada).toFixed(2)}: requiere autorización
               </p>
-              {entregaIncompleta && (
-                <p className="mt-1 text-[10px] font-bold text-rose-600">
-                  <i className="fas fa-ban mr-1" />No puede entregar menos de ${entregaEsperada.toFixed(2)}
-                </p>
-              )}
-              {entregaExtra && (
-                <p className="mt-1 text-[10px] font-bold text-amber-700">
-                  <i className="fas fa-shield-halved mr-1" />
-                  Entrega extra de ${(montoEntrega - entregaEsperada).toFixed(2)}: requiere autorización
-                </p>
-              )}
-            </div>
-            <div>
-              <label className={labelCls}>
-                {entregaExtra ? 'Autoriza la entrega extra *' : 'Autoriza (solo si entrega más)'}
-              </label>
-              <select value={form.aprobado} onChange={e => setForm(f => ({ ...f, aprobado: e.target.value }))}
-                className={`${inputCls} ${faltaAutorizacion ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}>
-                <option value="">{entregaExtra ? 'Seleccione quién autoriza...' : 'Sin autorización requerida'}</option>
-                {usuarios.map(u => {
-                  const esOperador = String(u.id_usuario) === idOperador;
-                  return (
-                    <option key={u.id_usuario} value={u.id_usuario} disabled={esOperador}>
-                      {u.nombre_usuario}{esOperador ? ' (usted)' : ''}
-                    </option>
-                  );
-                })}
-              </select>
-              {faltaAutorizacion && (
-                <p className="mt-1 text-[10px] font-bold text-rose-600">
-                  <i className="fas fa-user-shield mr-1" />Seleccione otro usuario para autorizar el excedente
-                </p>
-              )}
-            </div>
+            )}
+          </div>
+          <div>
+            <label className={labelCls}>
+              {entregaExtra ? 'Autoriza la entrega extra *' : 'Autoriza (solo si entrega más)'}
+            </label>
+            <select value={form.aprobado} onChange={e => setForm(f => ({ ...f, aprobado: e.target.value }))}
+              className={`${inputCls} ${faltaAutorizacion ? 'border-rose-300 focus:border-rose-500 focus:ring-rose-500/20' : ''}`}>
+              <option value="">{entregaExtra ? 'Seleccione quién autoriza...' : 'Sin autorización requerida'}</option>
+              {usuarios.map(u => {
+                const esOperador = String(u.id_usuario) === idOperador;
+                return (
+                  <option key={u.id_usuario} value={u.id_usuario} disabled={esOperador}>
+                    {u.nombre_usuario}{esOperador ? ' (usted)' : ''}
+                  </option>
+                );
+              })}
+            </select>
+            {faltaAutorizacion && (
+              <p className="mt-1 text-[10px] font-bold text-rose-600">
+                <i className="fas fa-user-shield mr-1" />Seleccione otro usuario para autorizar el excedente
+              </p>
+            )}
           </div>
 
           <div>
@@ -413,10 +434,14 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
             Cancelar
           </button>
           <button onClick={handleDespachar}
-            disabled={loading || !form.bus_disco || entregaIncompleta || faltaAutorizacion}
-            title={entregaIncompleta
-              ? `No puede entregar menos de $${entregaEsperada.toFixed(2)}`
-              : (faltaAutorizacion ? 'Seleccione quién autoriza la entrega extra' : '')}
+            disabled={loading || !form.bus_disco || entregaIncompleta || faltaAutorizacion || !pagoCompleto}
+            title={!form.metodo_pago
+              ? 'Seleccione la forma de pago: efectivo o transferencia'
+              : (entregaIncompleta
+                ? `No puede entregar menos de $${entregaEsperada.toFixed(2)}`
+                : (faltaAutorizacion
+                  ? 'Seleccione quién autoriza la entrega extra'
+                  : (!pagoCompleto ? 'Complete el número y la foto del comprobante' : '')))}
             className="h-9 px-6 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 uppercase tracking-widest shadow-sm">
             {loading ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-paper-plane"></i>}
             {loading ? 'Despachando...' : `Despachar ${montoIngresado ? `$${montoEntrega.toFixed(2)}` : 'Viaje'}`}

@@ -33,7 +33,7 @@ import { COLORES_ASIENTOS_DEFAULT, normalizarColoresAsientos } from '../../confi
 import { api, clienteApi } from '../../config/axios';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
 import { validarCorreo } from '../../utils/emailValidation';
-import { validarDocumentoVenta, validarIdentificacion } from '../../utils/identificacionUtils';
+import { validarDocumentoVenta, validarIdentificacionGuia } from '../../utils/identificacionUtils';
 import { useSocket } from '../../hooks/useSocket';
 import { useAuth } from '../../hooks/useAuth';
 import {
@@ -255,6 +255,10 @@ export const NuevoBoletoPage = () => {
     pasajeros: [],
     totales: { subtotal: 0, total: 0 },
     identificacion: '',
+    // Tipo de documento del cliente de la factura ('CÉDULA', 'RUC',
+    // 'PASAPORTE', 'IDENTIFICACIÓN DEL EXTERIOR'...). Permite aceptar
+    // documentos extranjeros que no cumplen el formato ecuatoriano.
+    tipoIdentificacion: '',
     nombres: '',
     fechaNacimiento: '',
     direccion: '',
@@ -272,6 +276,54 @@ export const NuevoBoletoPage = () => {
   const marcarActividadReal = useCallback(() => {
     lastRealActionRef.current = Date.now();
   }, []);
+
+  // El footer (BUS) y la frecuencia seleccionada deben mostrar siempre el mismo
+  // disco. El bus puede cambiar después de cargar la lista (botón "Cambiar
+  // Bus" o desde otra oficina), así que la entrada del viaje se sincroniza con
+  // el bus vigente que devuelve el backend.
+  const sincronizarBusViaje = useCallback((idViaje, { idBus, disco, capacidad, pisos } = {}) => {
+    const id = String(idViaje ?? '');
+    if (!id) return;
+    const distinto = (a, b) => String(a ?? '') !== String(b ?? '');
+    setViajesDisponibles(prev => {
+      let huboCambios = false;
+      const siguiente = prev.map(v => {
+        if (String(v.id_viajes) !== id) return v;
+        const patch = {};
+        if (idBus !== undefined && idBus !== null && distinto(v.id_fkbus_viajes, idBus)) {
+          patch.id_fkbus_viajes = idBus;
+        }
+        if (disco !== undefined && distinto(v.bus_disco, disco)) {
+          patch.bus_disco = disco;
+        }
+        if (capacidad !== undefined && capacidad !== null && distinto(v.capacidad_buses, capacidad)) {
+          patch.capacidad_buses = capacidad;
+        }
+        if (pisos !== undefined && pisos !== null && distinto(v.pisos_buses, pisos)) {
+          patch.pisos_buses = pisos;
+        }
+        if (Object.keys(patch).length === 0) return v;
+        huboCambios = true;
+        return { ...v, ...patch };
+      });
+      return huboCambios ? siguiente : prev;
+    });
+  }, []);
+
+  const viajeSeleccionadoLista = viajesDisponibles.find(
+    v => String(v.id_viajes) === String(formData.idViaje)
+  );
+  // Valores que se muestran y se venden: salen del viaje seleccionado en la
+  // lista (la misma fuente que el botón de la frecuencia), así el disco del
+  // footer y el de la frecuencia no pueden quedar distintos. Si el viaje no
+  // está en la lista se usa el bus que devolvió la consulta de asientos.
+  const discoBusMostrado = viajeSeleccionadoLista
+    ? (viajeSeleccionadoLista.bus_disco || '')
+    : discoBus;
+  const idBusVenta = viajeSeleccionadoLista
+    ? (viajeSeleccionadoLista.id_fkbus_viajes || '')
+    : idBus;
+  const capacidadBusMostrada = viajeSeleccionadoLista?.capacidad_buses || capacidadBus;
 
   // El conteo usa la salida efectiva desde la agencia actual.
   useEffect(() => {
@@ -417,16 +469,20 @@ export const NuevoBoletoPage = () => {
     setShowNuevoClienteModal(true);
   };
 
-  // Buscar cliente por CI/RUC (vía intermediario interno del backend → clientesfp)
+  // Buscar cliente por cédula, RUC o pasaporte (vía intermediario interno del
+  // backend → clientesfp). Los extranjeros se buscan por su pasaporte o
+  // identificación del exterior, que puede ser alfanumérica y de 5 a 20
+  // caracteres, no solo los 10/13 dígitos ecuatorianos.
   const buscarPasajeroPorCI = async (identificacion) => {
-    if (!identificacion || identificacion.length < 10) {
-      toast.error('Ingrese al menos 10 dígitos para buscar');
+    const documento = String(identificacion ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{5,20}$/.test(documento)) {
+      toast.error('Ingrese cédula, RUC o pasaporte (5 a 20 letras o números) para buscar');
       return;
     }
     const toastId = toast.loading('Buscando cliente...');
     try {
       const res = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
-        params: { identificacion_busqueda: identificacion }
+        params: { identificacion_busqueda: documento }
       });
       if (res.data?.success && res.data?.total > 0) {
         const c = res.data.data[0];
@@ -439,6 +495,7 @@ export const NuevoBoletoPage = () => {
           ...prev,
           idCliente: c.id_cliente,
           identificacion: c.identificacion_cliente,
+          tipoIdentificacion: c.tipo_identificacion_cliente || '',
           nombres: c.nombre_cliente,
           celular: c.telefono_cliente || '',
           direccion: c.direccion_cliente || '',
@@ -449,7 +506,7 @@ export const NuevoBoletoPage = () => {
         toast.success(`Cliente encontrado: ${c.nombre_cliente}`, { id: toastId });
       } else {
         identificacionRegistradaRef.current = '';
-        setFormData(prev => ({ ...prev, idCliente: '', nombres: '', celular: '', direccion: '', correo: '', fechaNacimiento: '', tarifa: 1 }));
+        setFormData(prev => ({ ...prev, idCliente: '', tipoIdentificacion: '', nombres: '', celular: '', direccion: '', correo: '', fechaNacimiento: '', tarifa: 1 }));
         // Toast con acción: permite crear el cliente precargando la identificación buscada
         toast.custom(
           (t) => (
@@ -461,7 +518,7 @@ export const NuevoBoletoPage = () => {
               <span style={{ fontSize: 13 }}>Cliente no encontrado</span>
               <button
                 type="button"
-                onClick={() => { toast.dismiss(t.id); abrirCrearCliente(identificacion); }}
+                onClick={() => { toast.dismiss(t.id); abrirCrearCliente(documento); }}
                 style={{
                   background: '#0a365d', color: '#fff', border: 'none', borderRadius: 4,
                   padding: '5px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
@@ -494,6 +551,7 @@ export const NuevoBoletoPage = () => {
           ...prev,
           idCliente: c.id_cliente,
           identificacion: c.identificacion_cliente || '9999999999999',
+          tipoIdentificacion: 'CONSUMIDOR FINAL',
           nombres: c.nombre_cliente || 'CONSUMIDOR FINAL',
           celular: c.telefono_cliente || '9999999999',
           direccion: c.direccion_cliente || 'S/D',
@@ -511,6 +569,7 @@ export const NuevoBoletoPage = () => {
       ...prev,
       idCliente: 683,
       identificacion: '9999999999999',
+      tipoIdentificacion: 'CONSUMIDOR FINAL',
       nombres: 'CONSUMIDOR FINAL',
       celular: '9999999999',
       direccion: 'S/D',
@@ -522,24 +581,30 @@ export const NuevoBoletoPage = () => {
   };
 
   /**
-   * Valida la cédula/RUC del cliente de la factura. A diferencia de antes, no
-   * basta con que el campo tenga algo escrito: se exige cédula de 10 dígitos o
-   * RUC de 13 con dígito verificador correcto (o consumidor final).
+   * Valida la cédula/RUC/pasaporte del cliente de la factura. A diferencia de
+   * antes, no basta con que el campo tenga algo escrito: se exige cédula de 10
+   * dígitos o RUC de 13 con dígito verificador correcto (o consumidor final).
+   * Para extranjeros se acepta el pasaporte / identificación del exterior
+   * (5 a 20 letras o números, incluso solo números de otro largo).
    * Una identificación histórica de un cliente ya registrado se acepta tal cual
    * si el oficinista no la modificó.
    */
-  const validarDocumentoCliente = useCallback((identificacion, tieneCliente) => {
+  const validarDocumentoCliente = useCallback((identificacion, tieneCliente, tipo) => {
     const valor = String(identificacion ?? '').trim();
-    const resultado = validarDocumentoVenta(valor);
+    const resultado = validarDocumentoVenta(valor, tipo);
     if (resultado.valido) return resultado;
     const registrada = String(identificacionRegistradaRef.current || '').trim();
-    if (tieneCliente && registrada && valor === registrada && /^\d{10}(\d{3})?$/.test(valor)) {
-      return { valido: true, tipo: resultado.tipo, mensaje: '' };
+    if (tieneCliente && registrada && valor === registrada) {
+      return { ...resultado, valido: true, mensaje: '' };
     }
     return resultado;
   }, []);
 
-  const validacionDocumentoCliente = validarDocumentoCliente(formData.identificacion, Boolean(formData.idCliente));
+  const validacionDocumentoCliente = validarDocumentoCliente(
+    formData.identificacion,
+    Boolean(formData.idCliente),
+    formData.tipoIdentificacion
+  );
 
   // Token de la última petición de viajes: una respuesta lenta de una agencia o
   // fecha anterior no puede sobrescribir la lista vigente.
@@ -693,6 +758,15 @@ export const NuevoBoletoPage = () => {
 
         if (asientosRes.success && asientosRes.data && asientosRes.data.length > 0) {
           const busData = asientosRes.data[0];
+          // El bus que devuelve el backend es el vigente del viaje: se refleja
+          // también en la lista de frecuencias para que el botón de la
+          // frecuencia y el footer no muestren discos distintos.
+          sincronizarBusViaje(formData.idViaje, {
+            idBus: busData.id_buses,
+            disco: busData.disco_buses || '',
+            capacidad: busData.capacidad_buses,
+            pisos: busData.pisos_buses
+          });
           setCapacidadBus(busData.capacidad_buses || 40);
           setDiscoBus(busData.disco_buses || '');
           setIdBus(busData.id_buses || '');
@@ -772,7 +846,7 @@ export const NuevoBoletoPage = () => {
       setPrecioUnitario(0);
     }
     cargarAsientos();
-  }, [formData.idViaje, formData.origen, subrutaSeleccionada, refreshAsientosKey, activeSucursalId, sucursalCambiada]);
+  }, [formData.idViaje, formData.origen, subrutaSeleccionada, refreshAsientosKey, activeSucursalId, sucursalCambiada, sincronizarBusViaje]);
 
   // Copia fresca de los asientos marcados por este usuario: los handlers de
   // socket se registran una sola vez por viaje y no pueden leer `formData`.
@@ -1204,6 +1278,7 @@ export const NuevoBoletoPage = () => {
       pasajeros: [],
       totales: { subtotal: 0, total: 0 },
       identificacion: '',
+      tipoIdentificacion: '',
       nombres: '',
       fechaNacimiento: '',
       direccion: '',
@@ -1244,6 +1319,7 @@ export const NuevoBoletoPage = () => {
       pasajeros: [],
       totales: { subtotal: 0, total: 0 },
       identificacion: '',
+      tipoIdentificacion: '',
       nombres: '',
       fechaNacimiento: '',
       direccion: '',
@@ -1358,12 +1434,12 @@ export const NuevoBoletoPage = () => {
       const documento = String(p.cedula || '').trim();
       if (!documento) return false;
       // La del cliente de la factura ya se validó arriba; aquí solo se revisan
-      // las que se editaron por asiento (pueden ser pasaporte).
+      // las que se editaron por asiento (pueden ser pasaporte / extranjero).
       if (documento === String(formData.identificacion || '').trim()) return false;
-      return !validarIdentificacion(documento).valido;
+      return !validarIdentificacionGuia(documento).valido;
     });
     if (cedulasInvalidas.length > 0) {
-      errores.push(`• Cédula/RUC inválida en el asiento ${cedulasInvalidas.map(p => p.asiento).join(', ')}`);
+      errores.push(`• Cédula/RUC/Pasaporte inválida en el asiento ${cedulasInvalidas.map(p => p.asiento).join(', ')}`);
     }
 
     if (errores.length > 0) {
@@ -1471,7 +1547,7 @@ export const NuevoBoletoPage = () => {
 
       const body = {
         viaje: formData.idViaje,
-        id_bus: idBus,
+        id_bus: idBusVenta,
         id_chofer: idChofer,
         cedula_chofer: cedulaChofer,
         destino: subrutaSeleccionada,
@@ -1607,6 +1683,7 @@ export const NuevoBoletoPage = () => {
       ...prev,
       idCliente: nuevoCliente.id_cliente,
       identificacion: nuevoCliente.identificacion_cliente,
+      tipoIdentificacion: nuevoCliente.tipo_identificacion_cliente || '',
       nombres: nuevoCliente.nombre_cliente,
       celular: nuevoCliente.telefono_cliente,
       direccion: nuevoCliente.direccion_cliente,
@@ -1619,9 +1696,14 @@ export const NuevoBoletoPage = () => {
       : `Cliente cargado: ${nuevoCliente.nombre_cliente}`);
   };
 
-  const handleCambioBusExitoso = ({ id_bus, id_chofer }) => {
+  const handleCambioBusExitoso = ({ id_bus, id_chofer, disco, capacidad }) => {
     setIdBus(id_bus);
     setIdChofer(id_chofer);
+    // El footer y la frecuencia se actualizan en el acto con el bus elegido;
+    // la recarga de asientos confirma luego el bus vigente del viaje.
+    if (disco !== undefined) setDiscoBus(disco || '');
+    if (capacidad) setCapacidadBus(capacidad);
+    sincronizarBusViaje(formData.idViaje, { idBus: id_bus, disco, capacidad });
     setRefreshAsientosKey(prev => prev + 1);
   };
 
@@ -1872,7 +1954,7 @@ export const NuevoBoletoPage = () => {
               onLimpiarPasajero={() => {
                 marcarActividadReal();
                 identificacionRegistradaRef.current = '';
-                setFormData(prev => ({ ...prev, idCliente: '', identificacion: '', nombres: '', celular: '', direccion: '', correo: '', fechaNacimiento: '', tarifa: 1 }));
+                setFormData(prev => ({ ...prev, idCliente: '', identificacion: '', tipoIdentificacion: '', nombres: '', celular: '', direccion: '', correo: '', fechaNacimiento: '', tarifa: 1 }));
               }}
               onConsumidorFinal={handleConsumidorFinal}
               mostrarConsumidorFinal={permitirConsumidorFinal}
@@ -1882,6 +1964,7 @@ export const NuevoBoletoPage = () => {
                 setClienteAEditar({
                   id_cliente: formData.idCliente,
                   identificacion_cliente: formData.identificacion,
+                  tipo_identificacion_cliente: formData.tipoIdentificacion,
                   nombre_cliente: formData.nombres,
                   direccion_cliente: formData.direccion,
                   telefono_cliente: formData.celular,
@@ -2018,7 +2101,7 @@ export const NuevoBoletoPage = () => {
               ) : (
                 <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
                   <BusVisualizer
-                    capacidad={capacidadBus}
+                    capacidad={capacidadBusMostrada}
                     pisos={pisosBus}
                     mapaAsientos={mapaAsientos}
                     asientosOcupados={asientosOcupados}
@@ -2028,7 +2111,7 @@ export const NuevoBoletoPage = () => {
                     destinosViaje={destinosViaje}
                     onAsientoClick={handleAsientoClick}
                     onAsientoOcupadoClick={handleAsientoOcupadoClick}
-                    discoBus={discoBus}
+                    discoBus={discoBusMostrado}
                     totalVenta={totalVenta}
                     coloresAsientos={coloresAsientos}
                     seatLockTimeoutMs={15 * 60 * 1000}
@@ -2072,7 +2155,7 @@ export const NuevoBoletoPage = () => {
       {/* 4. FOOTER FIJO */}
       <BoletoFooter
         idViaje={formData.idViaje}
-        discoBus={discoBus}
+        discoBus={discoBusMostrado}
         totalRecaudado={totalRecaudado}
         cantidadAsientos={formData.asientosSeleccionados.length}
         precioUnitario={precioUnitario}
@@ -2096,7 +2179,7 @@ export const NuevoBoletoPage = () => {
         isOpen={showCambiarBusModal}
         onClose={() => setShowCambiarBusModal(false)}
         viajeId={formData.idViaje}
-        currentBusId={idBus}
+        currentBusId={idBusVenta}
         currentChoferId={idChofer}
         onCambioExitoso={handleCambioBusExitoso}
       />
