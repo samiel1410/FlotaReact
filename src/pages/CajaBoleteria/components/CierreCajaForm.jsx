@@ -30,11 +30,19 @@ const esCantidadValida = (valor) => {
   return Number.isInteger(cantidad) && cantidad >= 0;
 };
 
-// Fecha/hora del período de la caja sin conversiones de zona: el backend ya
-// envía la hora local del servidor (America/Guayaquil).
+// Fecha/hora del período de la caja. Se usa el mismo criterio que el listado
+// (`new Date(...)` + locale), porque el backend entrega el DATETIME como ISO.
 const formatoPeriodo = (fecha) => {
-  const m = String(fecha || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
-  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : (fecha || '-');
+  if (!fecha) return '-';
+  const d = new Date(fecha);
+  if (Number.isNaN(d.getTime())) return String(fecha);
+  return d.toLocaleString('es-EC', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 };
 
 export const CierreCajaForm = ({ cajaActual, onSubmit, onCancel, esCajaGuias = false, guiasPorCobrar = [], guiasPorCobrarLoading = false, guiasPorCobrarError = '' }) => {
