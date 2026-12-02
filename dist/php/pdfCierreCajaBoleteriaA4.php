@@ -94,18 +94,28 @@ try {
     }
 
     $id_usuario_caja = (int)$caja['id_fkusuario_caja'];
-    $fecha_caja_txt  = $caja['fecha_caja'] ? date('Y-m-d', strtotime($caja['fecha_caja'])) : date('Y-m-d');
+    // Período real de la caja: apertura -> cierre. Un turno de 24 h cruza la
+    // medianoche, así que filtrar por día calendario dejaba fuera lo vendido y
+    // despachado después de las 00:00.
+    $apertura_dt     = $caja['fecha_caja'] ? date('Y-m-d H:i:s', strtotime($caja['fecha_caja'])) : date('Y-m-d 00:00:00');
+    // Fin del período: el cierre real. Si una caja vieja quedó CERRADA sin
+    // fecha de cierre se corta al final de su día de apertura.
+    $cierre_dt = null;
+    if (($caja['estado_caja'] ?? '') === 'CERRADA') {
+        $ts_cierre = (!empty($caja['fecha_hora_cierre']) && $caja['fecha_hora_cierre'] !== '0000-00-00 00:00:00')
+            ? strtotime($caja['fecha_hora_cierre'])
+            : false;
+        $cierre_dt = $ts_cierre
+            ? date('Y-m-d H:i:s', $ts_cierre)
+            : date('Y-m-d 23:59:59', strtotime($caja['fecha_caja'] ?: 'now'));
+    }
     $oficinista      = $caja['oficinista'] ?? 'OFICINISTA';
     $nombre_sucursal = $caja['nombre_sucursal'] ?? '';
     $fecha_apertura  = $caja['fecha_caja'] ? date('Y-m-d H:i', strtotime($caja['fecha_caja'])) : '';
     $fecha_cierre    = textoFechaHoraCierreCaja($caja['fecha_hora_cierre'] ?? null, $caja['estado_caja'] ?? null, 'Y-m-d H:i');
 
     // Una caja cerrada no cambia por despachos posteriores al cierre.
-    $limite_cierre_desp = '';
-    if (($caja['estado_caja'] ?? '') === 'CERRADA' && !empty($caja['fecha_hora_cierre'])) {
-        $limite_cierre_desp = " AND dv.fecha_creacion_despacho_viaje <= '"
-            . mysqli_real_escape_string($conn, $caja['fecha_hora_cierre']) . "'";
-    }
+    $limite_cierre_desp = $cierre_dt ? " AND dv.fecha_creacion_despacho_viaje <= '$cierre_dt'" : '';
 
     // ─── DESPACHOS DEL OFICINISTA (período de la caja) ───────────────────────
     // El "facturado" se limita a los boletos vendidos por la SUCURSAL dueña de
@@ -144,7 +154,7 @@ try {
         LEFT JOIN viajes v ON v.id_viajes = dv.id_fkviaje_despacho_viaje
         LEFT JOIN usuario u2 ON u2.id_usuario = dv.id_fkusuario_aprueba
         WHERE dv.id_fkusuario_aprueba = $id_usuario_caja
-          AND DATE(dv.fecha_creacion_despacho_viaje) = '$fecha_caja_txt'
+          AND dv.fecha_creacion_despacho_viaje >= '$apertura_dt'
           $limite_cierre_desp
         ORDER BY dv.id_despacho_viaje ASC";
 
@@ -160,10 +170,14 @@ try {
         mysqli_free_result($recDesp);
     }
 
-    // ─── BONOS DEL OFICINISTA (período) ──────────────────────────────────────
+    // ─── BONOS DEL OFICINISTA (período de la caja) ───────────────────────────
+    // Mismo período apertura -> cierre: el turno nocturno emite bonos después
+    // de la medianoche que también son egresos de esta caja.
+    $limite_bonos = $cierre_dt ? " AND fecha <= '$cierre_dt'" : '';
     $bonos = [];
     $recBonos = mysqli_query($conn, "SELECT numero_ticket, valor, motivo, fecha FROM bonos
-                                     WHERE id_usuario_crea = $id_usuario_caja AND DATE(fecha) = '$fecha_caja_txt'
+                                     WHERE id_usuario_crea = $id_usuario_caja
+                                       AND fecha >= '$apertura_dt'$limite_bonos
                                      ORDER BY fecha ASC");
     if ($recBonos) {
         while ($bo = mysqli_fetch_assoc($recBonos)) {
@@ -211,8 +225,11 @@ try {
     }
 
     // ─── CACHÉ NIVEL 2: PDF POR HASH DE DATOS ────────────────────────────────
+    // El marcador de versión invalida los PDF ya cacheados cuando cambia el
+    // contenido del documento (p. ej. al pasar el cierre a período 24 h).
     $datosHash = md5(json_encode([
-        $id_caja, $oficinista, count($despachos), $tot_facturado, $tot_retenido,
+        'v2-periodo-caja',
+        $id_caja, $oficinista, $apertura_dt, $cierre_dt, count($despachos), $tot_facturado, $tot_retenido,
         $tot_cuota, $tot_multas, $tot_otros, $tot_bonos, $tot_ingresos, $tot_egresos,
         (string)$caja['estado_caja'], (string)$fecha_cierre
     ]));
@@ -278,6 +295,8 @@ try {
     // ── TABLA: DESPACHOS ─────────────────────────────────────────────────────
     $pdf->SetFont('helvetica', 'B', 9);
     $pdf->Cell($anchoUtil, 5.5, 'DESPACHOS DEL PERÍODO', 0, 1, 'L');
+    $pdf->SetFont('helvetica', '', 7.5);
+    $pdf->Cell($anchoUtil, 4, 'Desde ' . $fecha_apertura . ' hasta ' . ($cierre_dt ? date('Y-m-d H:i', strtotime($cierre_dt)) : 'ahora'), 0, 1, 'L');
     $pdf->Ln(0.5);
 
     // Anchuras (suman 190)

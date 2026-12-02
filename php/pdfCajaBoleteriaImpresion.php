@@ -155,14 +155,24 @@ try {
     // y solo de viajes con boletos vendidos en ESTA caja (igual que
     // saldoCajaBoleteria).
     $id_usuario_caja = (int)($vals_caja['id_fkusuario_caja'] ?? 0);
-    $fecha_caja_txt = $vals_caja['fecha_caja'] ? date('Y-m-d', strtotime($vals_caja['fecha_caja'])) : date('Y-m-d');
+    // Período real de la caja: apertura -> cierre. Un turno de 24 h cruza la
+    // medianoche; filtrar por día calendario dejaba fuera los despachos de la
+    // madrugada y el cierre mostraba un solo día.
+    $apertura_dt = $vals_caja['fecha_caja'] ? date('Y-m-d H:i:s', strtotime($vals_caja['fecha_caja'])) : date('Y-m-d 00:00:00');
+    // Fin del período: el cierre real. Si una caja vieja quedó CERRADA sin
+    // fecha de cierre se corta al final de su día de apertura.
+    $cierre_dt = null;
+    if (($vals_caja['estado_caja'] ?? '') === 'CERRADA') {
+        $ts_cierre = (!empty($vals_caja['fecha_hora_cierre']) && $vals_caja['fecha_hora_cierre'] !== '0000-00-00 00:00:00')
+            ? strtotime($vals_caja['fecha_hora_cierre'])
+            : false;
+        $cierre_dt = $ts_cierre
+            ? date('Y-m-d H:i:s', $ts_cierre)
+            : date('Y-m-d 23:59:59', strtotime($vals_caja['fecha_caja'] ?: 'now'));
+    }
 
     // Una caja cerrada no cambia por despachos posteriores al cierre.
-    $limite_cierre_desp = '';
-    if (($vals_caja['estado_caja'] ?? '') === 'CERRADA' && !empty($vals_caja['fecha_hora_cierre'])) {
-        $limite_cierre_desp = " AND dv.fecha_creacion_despacho_viaje <= '"
-            . mysqli_real_escape_string($conn, $vals_caja['fecha_hora_cierre']) . "'";
-    }
+    $limite_cierre_desp = $cierre_dt ? " AND dv.fecha_creacion_despacho_viaje <= '$cierre_dt'" : '';
 
     $despachos = [];
     $total_vendido_desp = 0.0;
@@ -188,7 +198,7 @@ try {
         LEFT JOIN buses b ON b.id_buses = dv.id_fkbus_despacho_viaje
         LEFT JOIN viajes v ON v.id_viajes = dv.id_fkviaje_despacho_viaje
         WHERE dv.id_fkusuario_aprueba = $id_usuario_caja
-          AND DATE(dv.fecha_creacion_despacho_viaje) = '$fecha_caja_txt'
+          AND dv.fecha_creacion_despacho_viaje >= '$apertura_dt'
           $limite_cierre_desp
           AND EXISTS (SELECT 1 FROM boletos bc
                        WHERE bc.id_fkviaje_boleto = dv.id_fkviaje_despacho_viaje

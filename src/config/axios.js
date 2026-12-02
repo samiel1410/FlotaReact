@@ -9,6 +9,24 @@ export const api = axios.create({
   },
 });
 
+// El formato form-urlencoded solo aplana valores primitivos. Si el payload
+// trae arreglos u objetos anidados (cuotas, ids de buses, lotes) hay que
+// enviarlo como JSON o se serializa como "[object Object]".
+const tieneValoresComplejos = (data) => Object.values(data).some(
+  (valor) => Array.isArray(valor)
+    || (valor !== null && typeof valor === 'object' && !(valor instanceof Date))
+);
+
+const puedeIrComoFormulario = (config) => (
+  config.method === 'post'
+  && !config.jsonBody
+  && config.data
+  && typeof config.data === 'object'
+  && !(config.data instanceof FormData)
+  && !(config.data instanceof URLSearchParams)
+  && !tieneValoresComplejos(config.data)
+);
+
 // Interceptor de Request: Agrega dinámicamente la baseURL y el Token
 api.interceptors.request.use(
   (config) => {
@@ -30,7 +48,7 @@ api.interceptors.request.use(
     }
 
     // ExtJS classic style: POST requests send data as form-urlencoded
-    if (config.method === 'post' && config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
+    if (puedeIrComoFormulario(config)) {
       config.headers['Content-Type'] = 'application/x-www-form-urlencoded';
       const params = new URLSearchParams();
       for (const key in config.data) {

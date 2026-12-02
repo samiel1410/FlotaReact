@@ -231,9 +231,9 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-800 flex items-start gap-2">
           <i className="fas fa-info-circle text-blue-600 mt-0.5" />
           <div>
-            Mientras la promesa esté vigente y no pase el día <b>{diaCorte}</b>, la cuota administrativa
-            <b> no se retiene</b> en el despacho. Desde el día siguiente al corte la retención vuelve a aplicar
-            aunque la fecha prometida sea posterior.
+            Mientras la promesa esté vigente y no pase el día <b>{diaCorte}</b>, el despacho del bus/socio
+            se entrega <b>sin ninguna retención</b> (ni porcentaje, ni cuotas fijas, ni deudas). Desde el día
+            siguiente al corte la retención vuelve a aplicar aunque la fecha prometida sea posterior.
           </div>
         </div>
 

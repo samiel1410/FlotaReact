@@ -251,16 +251,38 @@ export const DespachoRetencionesModal = ({
                     {nombreSucursalActiva}
                   </span>
                 )}
+                {valores?.promesa_vigente && (
+                  <span
+                    className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-200"
+                    title="El socio/bus tiene una promesa de pago vigente: el despacho se entrega completo."
+                  >
+                    Promesa de pago vigente · entrega completa
+                  </span>
+                )}
+                {!valores?.promesa_vigente && valores?.sin_retencion_total && (
+                  <span
+                    className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-rose-600 text-white border-rose-700"
+                    title="La ruta/frecuencia está configurada con entrega completa para esta agencia."
+                  >
+                    Frecuencia sin retención total
+                  </span>
+                )}
                 {frecuenciaRetencion && frecuenciaRetencion.modo !== 'NORMAL' && (
                   <span
                     className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
                       frecuenciaRetencion.modo === 'SIN_RETENCION'
                         ? 'bg-rose-100 text-rose-700 border-rose-200'
-                        : 'bg-indigo-100 text-indigo-700 border-indigo-200'
+                        : frecuenciaRetencion.modo === 'SIN_RETENCION_TOTAL'
+                          ? 'bg-rose-600 text-white border-rose-700'
+                          : 'bg-indigo-100 text-indigo-700 border-indigo-200'
                     }`}
                     title={`Ruta ${frecuenciaRetencion.id_ruta || ''} · ${frecuenciaRetencion.hora || 'toda la ruta'}`}
                   >
-                    {frecuenciaRetencion.modo === 'SIN_RETENCION' ? 'Frecuencia sin retención de %' : 'Retención con % de la agencia'}
+                    {frecuenciaRetencion.modo === 'SIN_RETENCION'
+                      ? 'Frecuencia sin retención de %'
+                      : frecuenciaRetencion.modo === 'SIN_RETENCION_TOTAL'
+                        ? 'Frecuencia sin retención total'
+                        : 'Retención con % de la agencia'}
                   </span>
                 )}
               </h3>

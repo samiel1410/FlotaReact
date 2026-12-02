@@ -6,12 +6,14 @@ const MODOS = {
   NORMAL: 'NORMAL',
   AGENCIA: 'AGENCIA',
   SIN_RETENCION: 'SIN_RETENCION',
+  SIN_RETENCION_TOTAL: 'SIN_RETENCION_TOTAL',
 };
 
 const OPCIONES_MODO = [
   { value: MODOS.NORMAL, label: 'Normal (busero / agencia)' },
   { value: MODOS.AGENCIA, label: '% de la agencia' },
   { value: MODOS.SIN_RETENCION, label: 'Sin retención de %' },
+  { value: MODOS.SIN_RETENCION_TOTAL, label: 'Sin retención total' },
 ];
 
 const DIAS_CORTOS = {
@@ -25,12 +27,14 @@ const DIAS_CORTOS = {
 };
 
 const colorModo = (modo) => {
+  if (modo === MODOS.SIN_RETENCION_TOTAL) return 'bg-rose-600 text-white border-rose-700';
   if (modo === MODOS.SIN_RETENCION) return 'bg-rose-100 text-rose-700 border-rose-200';
   if (modo === MODOS.AGENCIA) return 'bg-indigo-100 text-indigo-700 border-indigo-200';
   return 'bg-slate-100 text-slate-600 border-slate-200';
 };
 
 const etiquetaModo = (modo) => {
+  if (modo === MODOS.SIN_RETENCION_TOTAL) return 'Entrega completa';
   if (modo === MODOS.SIN_RETENCION) return 'Sin retención';
   if (modo === MODOS.AGENCIA) return '% Agencia';
   return 'Normal';
@@ -210,7 +214,7 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
           </div>
         </div>
 
-        <div className="mt-3 grid gap-1.5 text-[10px] font-semibold text-slate-600 sm:grid-cols-3">
+        <div className="mt-3 grid gap-1.5 text-[10px] font-semibold text-slate-600 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-lg bg-white/80 px-2.5 py-2 border border-slate-200">
             <span className={`mr-1 inline-block rounded border px-1.5 py-0.5 text-[9px] font-black ${colorModo(MODOS.NORMAL)}`}>Normal</span>
             Usa el % individual del busero; si no tiene, el % de la agencia.
@@ -222,6 +226,10 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
           <div className="rounded-lg bg-white/80 px-2.5 py-2 border border-slate-200">
             <span className={`mr-1 inline-block rounded border px-1.5 py-0.5 text-[9px] font-black ${colorModo(MODOS.SIN_RETENCION)}`}>Sin retención</span>
             No retiene el % de comisión. Deudas, multas y cobros fijos siguen aplicando.
+          </div>
+          <div className="rounded-lg bg-white/80 px-2.5 py-2 border border-rose-200">
+            <span className={`mr-1 inline-block rounded border px-1.5 py-0.5 text-[9px] font-black ${colorModo(MODOS.SIN_RETENCION_TOTAL)}`}>Entrega completa</span>
+            No retiene nada: ni %, ni cuotas fijas, ni deudas. El despacho se entrega completo.
           </div>
         </div>
       </div>

@@ -170,16 +170,42 @@ export const ConfigRutasPage = () => {
   };
 
   const handleDeleteRoute = async (route) => {
-    const confirmDel = await Swal.fire({ title: '¿Eliminar ruta?', text: `¿Eliminar la ruta "${route.nombre_rutas || route.rut_nombre}"?`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Sí, eliminar', cancelButtonText: 'Cancelar' });
+    const nombre = route.nombre_rutas || route.rut_nombre;
+    const confirmDel = await Swal.fire({
+      title: '¿Eliminar ruta?',
+      html: `¿Eliminar la ruta "<b>${nombre}</b>" #${route.id_rutas}?<br/><small>Si tiene viajes registrados no se borra: solo se desactiva para no perder el histórico.</small>`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Sí, continuar',
+      cancelButtonText: 'Cancelar',
+    });
     if (!confirmDel.isConfirmed) return;
+
     try {
       const res = await api.post('/rutas/eliminarRuta', { id_rutas: route.id_rutas });
-      if (res.data?.success) {
-        toast.success('Ruta eliminada');
-        if (selectedRoute?.id_rutas === route.id_rutas) setSelectedRoute(null);
-        await fetchRoutes();
+      let data = res.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch { /* respuesta no JSON */ }
       }
-    } catch { toast.error('Error al eliminar'); }
+      if (Array.isArray(data)) data = data[0];
+
+      if (data?.success) {
+        if (data.desactivada) {
+          const extra = data.viajesFuturosEliminados
+            ? ` Se quitaron ${data.viajesFuturosEliminados} viaje(s) futuro(s) sin ventas.`
+            : '';
+          toast((data.mensaje || 'La ruta tiene viajes: se desactivó') + extra, { icon: 'warning', duration: 7000 });
+        } else {
+          toast.success(data.mensaje || 'Ruta eliminada');
+          if (selectedRoute?.id_rutas === route.id_rutas) setSelectedRoute(null);
+        }
+        await fetchRoutes();
+      } else {
+        toast.error(data?.mensaje || data?.error || 'No se pudo eliminar la ruta');
+      }
+    } catch (err) {
+      toast.error('Error al eliminar: ' + (err.response?.data?.mensaje || err.message));
+    }
   };
 
   const handleNewSubruta = () => {
@@ -361,7 +387,13 @@ export const ConfigRutasPage = () => {
       });
       if (res.data?.success) {
         toast.success('Tiempos de paradas actualizados');
-        const jsonTiempos = JSON.stringify(tiemposMapped);
+        // El backend descarta paradas de provincias que la ruta no recorre
+        // (p. ej. una parada vieja de Quito en una ruta de Ambato). Se toma la
+        // configuración devuelta para que la pantalla quede igual que la BD.
+        const tiemposGuardados = Array.isArray(res.data?.tiempos_paradas)
+          ? res.data.tiempos_paradas
+          : tiemposMapped;
+        const jsonTiempos = JSON.stringify(tiemposGuardados);
         setSelectedRoute(prev => ({ ...prev, tiempos_paradas_rutas: jsonTiempos }));
         setRoutes(prev => prev.map(r => r.id_rutas === selectedRoute.id_rutas ? { ...r, tiempos_paradas_rutas: jsonTiempos } : r));
         setShowTiemposModal(false);
@@ -400,8 +432,11 @@ export const ConfigRutasPage = () => {
       const res = await api.post('/rutas/actualizarHorarioRuta', { id_rutas: selectedRoute.id_rutas, horarios: JSON.stringify(horarios), fecha_inicio: '', fecha_fin: '' });
       console.log('[handleSaveItinerarios] respuesta:', res.data);
       if (res.data?.success !== false) {
-        console.log('[handleSaveItinerarios] SUCCESS');
-        toast.success('Itinerarios guardados');
+        if (res.data?.rutaDesactivada) {
+          toast(res.data.message || 'Ruta desactivada: no se generaron viajes', { icon: 'warning', duration: 6000 });
+        } else {
+          toast.success(res.data?.message || 'Itinerarios guardados');
+        }
         await fetchHorariosRuta(selectedRoute.id_rutas);
         const refreshRes = await api.get('/rutas/rutasSeleccionPaginado?limit=500&page=1');
         setRoutes(toArr(refreshRes.data?.data));

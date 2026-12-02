@@ -137,14 +137,16 @@ export const GenericListPage = ({ config }) => {
           {
             loading: 'Eliminando...',
             success: (res) => {
-              // Éxito real: success=true Y (tipo=1 ó sin tipo definido)
-              // Algunos endpoints devuelven success=true con tipo=3 (bloqueado por dependencia)
-              const isRealSuccess = res.data.success && (res.data.tipo === undefined || res.data.tipo === 1);
+              // Éxito real: success=true Y (tipo=1 ó sin tipo definido).
+              // Algunos endpoints devuelven success=true con tipo=3 (bloqueado por
+              // dependencia) y otros, como rutas, desactivan en vez de eliminar.
+              const d = res.data || {};
+              const isRealSuccess = d.success && (d.tipo === undefined || d.tipo === 1 || d.desactivada === true);
               if (isRealSuccess) {
                 handleSearch();
-                return 'Eliminado correctamente';
+                return d.mensaje || d.message || (d.desactivada ? 'Registro desactivado' : 'Eliminado correctamente');
               }
-              throw new Error(res.data.message || res.data.mensaje || 'No se pudo eliminar');
+              throw new Error(d.message || d.mensaje || 'No se pudo eliminar');
             },
             error: (err) => `Error: ${err.message || 'Error de servidor'}`
           }

@@ -8,7 +8,6 @@ import LugarForm from '../pages/Lugares/components/LugarForm';
 import TipoEnvioForm from '../pages/TipoEnvio/components/TipoEnvioForm';
 import SocioForm from '../pages/Socios/components/SocioForm';
 import { SocioFotoCell } from '../pages/Socios/components/SocioFotoCell';
-import RutaForm from '../pages/Rutas/components/RutaForm';
 import SubRutaForm from '../pages/SubRutas/components/SubRutaForm';
 import InventarioForm from '../pages/Inventario/components/InventarioForm';
 import NewCantonForm from '../pages/Canton/components/NewCantonForm';
@@ -847,20 +846,19 @@ export const PAGES_CONFIG = {
   },
 
   rutas: {
-    title: 'Rutas', subtitle: 'Definición de rutas principales',
+    title: 'Rutas', subtitle: 'Listado de rutas. Para crearlas o editarlas use "Config. Rutas"',
     icon: 'fas fa-route', iconBg: 'bg-blue-100', iconColor: 'text-blue-600',
     endpoint: '/rutas/rutasSeleccionPaginado',
-    idField: 'id_ruta',
+    idField: 'id_rutas',
     deleteEndpoint: '/rutas/eliminarRuta',
-    actions: { create: true, edit: true, delete: true },
-    formComponent: RutaForm,
+    actions: { create: false, edit: false, delete: true },
     columns: [
-      { key: 'rut_codigo', label: 'Código' },
-      { key: 'rut_nombre', label: 'Nombre' },
-      { key: 'rut_origen', label: 'Origen' },
-      { key: 'rut_destino', label: 'Destino' },
-      { key: 'rut_valor', label: 'Tarifa', render: v => v ? `$ ${parseFloat(v).toFixed(2)}` : '-' },
-      { key: 'rut_estado', label: 'Estado', renderType: 'status' },
+      { key: 'codigo_rutas', label: 'Código' },
+      { key: 'nombre_rutas', label: 'Nombre' },
+      { key: 'origen_nombre', label: 'Origen' },
+      { key: 'destino_nombre', label: 'Destino' },
+      { key: 'valor_rutas', label: 'Tarifa', render: v => v ? `$ ${parseFloat(v).toFixed(2)}` : '-' },
+      { key: 'estado_rutas', label: 'Estado', renderType: 'status' },
     ],
     filters: [
       { key: 'nombre_busqueda', label: 'Nombre', type: 'text' },
@@ -949,7 +947,7 @@ export const PAGES_CONFIG = {
     icon: 'fas fa-code-branch', iconBg: 'bg-purple-100', iconColor: 'text-purple-600',
     endpoint: '/sub_rutas/subrutasSeleccionPaginado',
     idField: 'id_sub_rutas',
-    deleteEndpoint: '/sub_rutas/subrutaeliminar',
+    deleteEndpoint: '/sub_rutas/eliminarSubRuta',
     actions: { create: true, edit: true, delete: true },
     formComponent: SubRutaForm,
     columns: [

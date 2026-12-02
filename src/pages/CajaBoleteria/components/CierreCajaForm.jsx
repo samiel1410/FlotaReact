@@ -30,6 +30,13 @@ const esCantidadValida = (valor) => {
   return Number.isInteger(cantidad) && cantidad >= 0;
 };
 
+// Fecha/hora del período de la caja sin conversiones de zona: el backend ya
+// envía la hora local del servidor (America/Guayaquil).
+const formatoPeriodo = (fecha) => {
+  const m = String(fecha || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : (fecha || '-');
+};
+
 export const CierreCajaForm = ({ cajaActual, onSubmit, onCancel, esCajaGuias = false, guiasPorCobrar = [], guiasPorCobrarLoading = false, guiasPorCobrarError = '' }) => {
   const [formData, setFormData] = useState({});
   const [subtotalBilletes, setSubtotalBilletes] = useState(0);
@@ -155,6 +162,9 @@ export const CierreCajaForm = ({ cajaActual, onSubmit, onCancel, esCajaGuias = f
           <div>
             <p className="text-xs font-bold text-slate-500 uppercase">Apertura de Caja</p>
             <p className="text-lg font-black text-slate-700">{formatMonto(cajaActual.apertura_total_caja)}</p>
+            <p className="text-[10px] font-semibold text-slate-400">
+              Período: {formatoPeriodo(cajaActual.fecha_caja)} → ahora
+            </p>
           </div>
           <div className="text-right">
             <p className="text-xs font-bold text-slate-500 uppercase">ID Caja</p>
