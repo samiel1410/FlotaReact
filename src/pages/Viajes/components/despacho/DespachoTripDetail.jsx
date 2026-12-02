@@ -1,6 +1,7 @@
 import React from 'react';
 import DespachoOcupacionBar from './DespachoOcupacionBar';
 import DespachoAsientosTable from './DespachoAsientosTable';
+import DatosPagoDespacho from './DatosPagoDespacho';
 import { buildPdfUrl } from '../../../../utils/pdfUrlUtils';
 import { useAuth } from '../../../../context/AuthContext';
 
@@ -21,6 +22,8 @@ export const DespachoTripDetail = ({
   onOpenUnidadModal,
   onOpenConductorModal,
   onOpenRetencionesModal,
+  pagoDespacho = {},
+  onPagoChange,
 }) => {
   const { user } = useAuth();
 
@@ -332,6 +335,40 @@ export const DespachoTripDetail = ({
   const liquidacionEntregada = valoresVista.esPorSucursal
     && !valoresVista.esTurnoPendiente
     && Boolean(detailData?.id_despacho_mi_sucursal);
+
+  // Neto del turno que la oficina debe entregar al despachar. Se muestra como
+  // referencia del monto; el oficinista puede ajustarlo.
+  const netoTurno = (() => {
+    const valor = (pendienteDespacho?.hay_pendientes ? pendienteDespacho.entrega : null)
+      ?? valoresVista.entrega
+      ?? 0;
+    return Math.max(0, Number(valor) || 0);
+  })();
+
+  // Pago visible en el propio panel (sin ventanas aparte): la oficina elige
+  // efectivo o transferencia, ingresa el monto y, si es transferencia, el
+  // número y la foto del comprobante antes de pulsar DESPACHAR.
+  const bloquePagoDespacho = hayVentasPendientes ? (
+    <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-3 shadow-sm">
+      <div className="flex items-center gap-2 mb-2">
+        <i className="fas fa-money-check-dollar text-emerald-600 text-xs" />
+        <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">Forma de pago del despacho</span>
+      </div>
+      <DatosPagoDespacho
+        metodoPago={pagoDespacho.metodoPago || ''}
+        onMetodoPagoChange={(valor) => onPagoChange?.({ metodoPago: valor })}
+        monto={pagoDespacho.monto ?? ''}
+        onMontoChange={(valor) => onPagoChange?.({ monto: valor })}
+        numeroComprobante={pagoDespacho.numeroComprobante || ''}
+        onNumeroComprobanteChange={(valor) => onPagoChange?.({ numeroComprobante: valor })}
+        imagenComprobante={pagoDespacho.imagenComprobante || ''}
+        onImagenComprobanteChange={(dataUrl) => onPagoChange?.({ imagenComprobante: dataUrl })}
+        montoLabel="Dinero a entregar"
+        montoHint={`Neto del turno: $${netoTurno.toFixed(2)} · puede entregar igual o más, nunca menos`}
+        disabled={despachando || noCumpliendo}
+      />
+    </div>
+  ) : null;
 
   // ── Renderizado Condicional después de declarar todos los Hooks ──
   if (!selectedTrip) {
@@ -716,6 +753,7 @@ export const DespachoTripDetail = ({
 
               {hayVentasPendientes && (
                 <>
+                  {bloquePagoDespacho}
                   <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3.5 py-2.5 rounded-xl text-[11px] font-semibold flex flex-col gap-1 shadow-sm">
                     <span className="flex items-center gap-1.5 font-black uppercase tracking-wider text-[10px] text-amber-800">
                       <i className="fas fa-layer-group text-amber-600" />
@@ -773,6 +811,8 @@ export const DespachoTripDetail = ({
                   </div>
                 </div>
               )}
+
+              {bloquePagoDespacho}
 
               <div className="w-full max-w-md flex items-center gap-2.5">
                 <button

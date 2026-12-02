@@ -12,7 +12,6 @@ import DespachoTripDetail from './components/despacho/DespachoTripDetail';
 import DespachoCambiarUnidadModal from './components/despacho/DespachoCambiarUnidadModal';
 import DespachoCambiarTripulacionModal from './components/despacho/DespachoCambiarTripulacionModal';
 import DespachoRetencionesModal from './components/despacho/DespachoRetencionesModal';
-import DespachoPagoModal from './components/despacho/DespachoPagoModal';
 
 const formatDateStr = (date) => {
   if (!date) return '';
@@ -54,9 +53,15 @@ export const DespachoViajesPage = () => {
   const [showUnidadModal, setShowUnidadModal] = useState(false);
   const [showConductorModal, setShowConductorModal] = useState(false);
   const [showRetencionesModal, setShowRetencionesModal] = useState(false);
-  const [showPagoModal, setShowPagoModal] = useState(false);
   const [modalRetencionesInfo, setModalRetencionesInfo] = useState(null);
   const [cambiando, setCambiando] = useState(false);
+  // Pago del despacho: se llena en el propio panel y se envía al confirmar.
+  const [pagoDespacho, setPagoDespacho] = useState({
+    metodoPago: '',
+    monto: '',
+    numeroComprobante: '',
+    imagenComprobante: '',
+  });
 
   // Ref para evitar doble fetch de combos
   const fetchRef = useRef(false);
@@ -168,6 +173,19 @@ export const DespachoViajesPage = () => {
           }
         }
         setDetailData(res.data);
+        // Precargar el monto del turno en el bloque de pago del panel.
+        const pendiente = res.data?.despacho_pendiente;
+        const entregaSugeridaData = (pendiente?.hay_pendientes ? pendiente.entrega : null)
+          ?? res.data?.valores?.sucursal_usuario?.entrega
+          ?? res.data?.valores?.entrega
+          ?? 0;
+        const neto = Math.max(0, Number(entregaSugeridaData) || 0);
+        setPagoDespacho({
+          metodoPago: '',
+          monto: neto > 0 ? neto.toFixed(2) : '',
+          numeroComprobante: '',
+          imagenComprobante: '',
+        });
       } else {
         Swal.fire({
           title: 'Error',
@@ -184,10 +202,9 @@ export const DespachoViajesPage = () => {
   };
 
   // ── Despachar viaje ──────────────────────────────────────────
-  // El botón abre el paso de pago: la oficina elige efectivo o
-  // transferencia (con número y foto del comprobante) y recién ahí se
-  // registra el despacho.
-  const handleDespachar = () => {
+  // El pago se elige en el propio panel (efectivo o transferencia con número
+  // y foto del comprobante). Al pulsar DESPACHAR se valida y se registra.
+  const handleDespachar = async () => {
     const pendiente = detailData?.despacho_pendiente;
     // Despacho por turno: la oficina puede despachar varias veces el mismo
     // viaje; lo que no se puede es despachar sin ventas nuevas.
@@ -198,7 +215,49 @@ export const DespachoViajesPage = () => {
       toast.error('No hay ventas nuevas por despachar en este viaje para su oficina.');
       return;
     }
-    setShowPagoModal(true);
+    if (!pagoDespacho.metodoPago) {
+      toast.error('Seleccione la forma de pago: efectivo o transferencia.');
+      return;
+    }
+    const esTransferencia = pagoDespacho.metodoPago === 'TRANSFERENCIA';
+    if (esTransferencia) {
+      if (!String(pagoDespacho.numeroComprobante || '').trim()) {
+        toast.error('Ingrese el número de comprobante de la transferencia.');
+        return;
+      }
+      if (!pagoDespacho.imagenComprobante) {
+        toast.error('Suba la foto del comprobante de la transferencia.');
+        return;
+      }
+    }
+    const monto = parseFloat(pagoDespacho.monto);
+    if (!Number.isFinite(monto) || monto < 0) {
+      toast.error('Ingrese el monto que entrega la oficina.');
+      return;
+    }
+
+    const confirmacion = await Swal.fire({
+      title: '¿Confirmar despacho de viaje?',
+      html:
+        `Viaje <b>N° ${selectedTrip?.id_viajes || selectedTrip?.id_viaje}</b> · ` +
+        `Pago: <b>${esTransferencia ? 'TRANSFERENCIA' : 'EFECTIVO'}</b><br>` +
+        `Monto entregado: <b>$${monto.toFixed(2)}</b>` +
+        (esTransferencia ? `<br>Comprobante: <b>${String(pagoDespacho.numeroComprobante).trim()}</b>` : ''),
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#059669',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: '<i class="fas fa-check-circle mr-1"></i> Sí, despachar',
+      cancelButtonText: 'Cancelar',
+    });
+    if (!confirmacion.isConfirmed) return;
+
+    await ejecutarDespacho({
+      monto: Math.round((monto + Number.EPSILON) * 100) / 100,
+      metodoPago: pagoDespacho.metodoPago,
+      numeroComprobante: esTransferencia ? String(pagoDespacho.numeroComprobante).trim() : '',
+      imagenComprobante: esTransferencia ? pagoDespacho.imagenComprobante : '',
+    });
   };
 
   const ejecutarDespacho = async (datosPago) => {
@@ -217,7 +276,7 @@ export const DespachoViajesPage = () => {
       };
       const res = await ViajesService.dispatchTrip(payload);
       if (res.success) {
-        setShowPagoModal(false);
+        setPagoDespacho({ metodoPago: '', monto: '', numeroComprobante: '', imagenComprobante: '' });
         const boletos = res.data?.boletos || [];
         if (boletos.length > 0) {
           await autorizarBoletos(boletos);
@@ -621,17 +680,6 @@ export const DespachoViajesPage = () => {
     return filteredTrips.reduce((acc, t) => acc + (t.asientos_ocupados || t.cantidad_boletos || 0), 0);
   }, [filteredTrips]);
 
-  // Neto que debe entregar la oficina en este turno: se precarga en el modal
-  // de pago y el oficinista puede ajustarlo.
-  const entregaSugerida = useMemo(() => {
-    const pendiente = detailData?.despacho_pendiente;
-    const valor = (pendiente?.hay_pendientes ? pendiente.entrega : null)
-      ?? detailData?.valores?.sucursal_usuario?.entrega
-      ?? detailData?.valores?.entrega
-      ?? 0;
-    return Math.max(0, Number(valor) || 0);
-  }, [detailData]);
-
   const viajeDesc = `${selectedTrip?.origen || ''} ➔ ${selectedTrip?.destino || ''} (N° ${
     selectedTrip?.id_viajes || selectedTrip?.id_viaje || ''
   })`;
@@ -683,6 +731,8 @@ export const DespachoViajesPage = () => {
           noCumpliendo={noCumpliendo}
           onDespachar={handleDespachar}
           onNoCumple={handleNoCumple}
+          pagoDespacho={pagoDespacho}
+          onPagoChange={(cambio) => setPagoDespacho((p) => ({ ...p, ...cambio }))}
           onOpenUnidadModal={() => setShowUnidadModal(true)}
           onOpenConductorModal={() => setShowConductorModal(true)}
           onOpenRetencionesModal={(valoresVista, sucursalActiva) => {
@@ -728,16 +778,6 @@ export const DespachoViajesPage = () => {
             setModalRetencionesInfo(null);
           }}
           viajeDesc={viajeDesc}
-        />
-      )}
-
-      {showPagoModal && selectedTrip && (
-        <DespachoPagoModal
-          trip={selectedTrip}
-          detalle={detailData}
-          montoSugerido={entregaSugerida}
-          onClose={() => setShowPagoModal(false)}
-          onConfirm={ejecutarDespacho}
         />
       )}
     </div>
