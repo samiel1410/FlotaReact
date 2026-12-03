@@ -336,6 +336,23 @@ export const DespachoTripDetail = ({
     && !valoresVista.esTurnoPendiente
     && Boolean(detailData?.id_despacho_mi_sucursal);
 
+  // Desglose visible de lo que se retiene: cuotas fijas (accidentes, consorcio,
+  // multas) y deudas del socio. Va debajo del resumen para que el oficinista vea
+  // CADA concepto y no solo el total (antes solo se explicaba la cuota
+  // administrativa y parecía que la cuota de accidentes no se cobraba).
+  const desgloseRetencion = (() => {
+    const simulados = (detailData?.valores?.conceptos_retencion || [])
+      .filter((c) => Number(c.aplicado) > 0)
+      .map((c) => ({ nombre: c.concepto, monto: Number(c.aplicado || 0), tope: c.tope }));
+    if (simulados.length > 0) {
+      return { titulo: 'Se retendrá en este despacho', items: simulados };
+    }
+    const aplicados = (detailData?.valores?.retenciones_detalle || [])
+      .filter((r) => Number(r.monto) > 0)
+      .map((r) => ({ nombre: r.nombre, monto: Number(r.monto || 0), tope: r.cobro_total_despacho == 1 ? 'TOTAL' : null }));
+    return { titulo: 'Retenciones aplicadas en este viaje', items: aplicados };
+  })();
+
   // Neto del turno que la oficina debe entregar al despachar. Se muestra como
   // referencia del monto; el oficinista puede ajustarlo.
   const netoTurno = (() => {
@@ -694,6 +711,41 @@ export const DespachoTripDetail = ({
               </p>
             </div>
           </div>
+
+          {/* Desglose de cada concepto retenido (cuota de accidentes, consorcio,
+              multas, cuota administrativa...). Sin esto solo se veía el total y
+              el aviso de la cuota administrativa, y parecía que la cuota fija de
+              accidentes no se estaba descontando. */}
+          {desgloseRetencion.items.length > 0 && (
+            <div className="mt-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                  <i className="fas fa-receipt text-rose-500" />
+                  {desgloseRetencion.titulo}
+                </span>
+                <span className="text-[10px] font-black text-rose-600 font-mono">
+                  -${desgloseRetencion.items.reduce((s, i) => s + i.monto, 0).toFixed(2)}
+                </span>
+              </div>
+              <div className="divide-y divide-slate-200/70">
+                {desgloseRetencion.items.map((item, i) => (
+                  <div key={i} className="flex items-center justify-between py-1 text-[11px]">
+                    <span className="text-slate-700 font-semibold truncate pr-2">
+                      {item.nombre}
+                      {item.tope === 'TOTAL' && (
+                        <span className="ml-1.5 text-[8px] font-black text-rose-600 bg-rose-50 border border-rose-200 px-1 py-0.5 rounded">
+                          100% boletos
+                        </span>
+                      )}
+                    </span>
+                    <span className="font-mono font-bold text-rose-600 whitespace-nowrap">
+                      -${item.monto.toFixed(2)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Avisos de retenciones: deudas/cuotas pendientes del bus o socio.
               Son informativos y NO se imprimen en la hoja de despacho. */}
