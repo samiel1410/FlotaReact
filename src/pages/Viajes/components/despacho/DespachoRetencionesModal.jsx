@@ -254,9 +254,9 @@ export const DespachoRetencionesModal = ({
                 {valores?.promesa_vigente && (
                   <span
                     className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-200"
-                    title="El socio/bus tiene una promesa de pago vigente: el despacho se entrega completo."
+                    title="La promesa vigente exime las deudas que cubre (su origen y la cuota administrativa). Las multas u obligaciones generadas después y las tarifas del despacho (unión, accidentes) se siguen reteniendo."
                   >
-                    Promesa de pago vigente · entrega completa
+                    Promesa de pago vigente
                   </span>
                 )}
                 {!valores?.promesa_vigente && valores?.sin_retencion_total && (
@@ -508,10 +508,10 @@ export const DespachoRetencionesModal = ({
                               <span className="text-[10px] text-slate-500 font-bold">
                                 No se cobra: {motivoNoAplica === 'NO_APLICA_SUCURSAL'
                                   ? 'este cobro no aplica a la sucursal de este despacho'
-                                  : motivoNoAplica === 'YA_COBRADO_HOY'
-                                    ? 'ya se cobró hoy en otro despacho del bus'
-                                    : motivoNoAplica === 'YA_COBRADO_VIAJE'
-                                      ? 'ya se cobró en el primer despacho de esta oficina para este viaje'
+                                  : motivoNoAplica === 'YA_COBRADO_VIAJE'
+                                    ? 'ya se cobró en un despacho anterior de esta oficina para este mismo viaje'
+                                    : motivoNoAplica === 'YA_COBRADO_HOY'
+                                      ? 'ya se cobró en otro despacho del bus'
                                       : 'no aplica en este despacho'}
                               </span>
                             )}
@@ -691,7 +691,11 @@ export const DespachoRetencionesModal = ({
               <h4 className="text-xs font-black uppercase tracking-wider text-amber-700 mb-2.5 flex items-center gap-2">
                 <i className="fas fa-exclamation-circle text-amber-500" />
                 Deudas Pendientes NO Cobradas en este Viaje ({deudasNoIncluidas.length})
-                <span className="text-[10px] font-medium text-slate-400 normal-case">— sin retención disponible</span>
+                <span className="text-[10px] font-medium text-slate-400 normal-case">
+                  {deudasNoIncluidas.every((d) => d.cubierta_por_promesa)
+                    ? '— cubiertas por promesa de pago'
+                    : '— sin retención disponible'}
+                </span>
               </h4>
               <div className="border border-amber-200 rounded-xl overflow-hidden bg-amber-50/30">
                 <table className="w-full text-xs">
@@ -706,6 +710,11 @@ export const DespachoRetencionesModal = ({
                       <tr key={i}>
                         <td className="px-4 py-2.5 font-medium text-slate-700">
                           {d.concepto || d.tipo_nombre || 'Deuda'}
+                          {d.cubierta_por_promesa && (
+                            <span className="ml-2 inline-flex items-center gap-1 bg-amber-100 text-amber-800 text-[9px] font-bold px-1.5 py-0.5 rounded border border-amber-200 align-middle">
+                              <i className="fas fa-handshake text-[8px]" /> Cubierta por promesa
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-2.5 text-right font-black font-mono text-amber-800">
                           {fmt(d.saldo_pendiente)}

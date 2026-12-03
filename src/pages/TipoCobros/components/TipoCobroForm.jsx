@@ -215,10 +215,11 @@ export const TipoCobroForm = ({
             className="w-full h-9 px-3 text-[11px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white font-bold text-slate-700 transition-all"
           >
             <option value="0">Cobrar en cada viaje / despacho</option>
-            <option value="1">Solo 1 vez al día por bus y oficina</option>
+            <option value="1">Una sola vez por viaje y oficina</option>
           </select>
           <p className="mt-1 text-[10px] font-medium text-slate-500 leading-snug">
-            Un cobro del día se genera en el primer despacho del bus en cada oficina y no se repite el mismo día en esa oficina.
+            Se retiene una sola vez por viaje en cada oficina (no se repite en otro turno ni en el despacho automático).
+            Si el bus hace varios viajes el mismo día, se cobra en cada viaje.
           </p>
         </div>
 
