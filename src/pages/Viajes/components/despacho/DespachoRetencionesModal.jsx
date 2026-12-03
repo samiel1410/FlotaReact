@@ -573,11 +573,15 @@ export const DespachoRetencionesModal = ({
             {retenciones.length === 0 ? (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-8 text-center text-slate-400">
                 <i className="fas fa-hand-holding-usd text-3xl text-slate-300 mb-2" />
-                <p className="text-xs font-bold text-slate-600">No hay retenciones aplicadas</p>
+                <p className="text-xs font-bold text-slate-600">
+                  {conceptosRetencion.length > 0 ? 'Retenciones aún no registradas' : 'No hay retenciones aplicadas'}
+                </p>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  {conceptosPendientes.length > 0
-                    ? `${conceptosPendientes.length} concepto(s) con saldo pendiente (revisa los avisos).`
-                    : 'Este viaje no tiene comisiones ni cobros pendientes por descontar.'}
+                  {conceptosRetencion.length > 0
+                    ? 'El desglose de arriba es lo que descontará el próximo despacho de su oficina: esta venta todavía no se ha liquidado.'
+                    : conceptosPendientes.length > 0
+                      ? `${conceptosPendientes.length} concepto(s) con saldo pendiente (revisa los avisos).`
+                      : 'Este viaje no tiene comisiones ni cobros pendientes por descontar.'}
                 </p>
               </div>
             ) : (
