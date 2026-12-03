@@ -31,7 +31,7 @@ export const ListaViajes = () => {
   const [page, setPage] = useState(1);
   const [limit] = useState(25);
 
-  const isAdmin = user?.id_fkrol_usuario == 1 || user?.id_fkrol_usuario == 2 || user?.id_rol == 1 || user?.id_rol == 2 || user?.rol == 1 || user?.rol == 2;
+  const isAdmin = user?.id_fkrol_usuario == 1 || user?.id_fkrol_usuario == 2 || user?.id_rol == 1 || user?.id_rol == 2 || user?.rol == 1 || user?.rol == 2 || user?.rol_usuario == 5;
   const localDate = new Date();
   localDate.setMinutes(localDate.getMinutes() - localDate.getTimezoneOffset());
   const today = localDate.toISOString().split('T')[0];
@@ -266,7 +266,11 @@ export const ListaViajes = () => {
   // El despacho representa la ENTREGA DE DINERO AL BUSERO (no la salida del bus).
   // Se considera despachado si el viaje ya está completo (estado 2) o si MI
   // oficina registró su despacho; no por el despacho de otra sede.
-  const tieneDespacho = (t) => Number(t.estado_viajes) === 2 || Boolean(t.id_despacho_viaje);
+  // El administrador sí lo ve despachado con cualquier despacho del viaje:
+  // es quien puede reversarlo desde esta pantalla.
+  const tieneDespacho = (t) => Number(t.estado_viajes) === 2
+    || Boolean(t.id_despacho_viaje)
+    || (isAdmin && Array.isArray(t.despachos) && t.despachos.length > 0);
 
   return (
     <div className="absolute inset-0 overflow-y-auto bg-slate-50 p-4 sm:p-6 lg:p-8">

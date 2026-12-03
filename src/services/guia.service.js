@@ -1,6 +1,7 @@
-import { api, clienteApi } from '../config/axios';
+import { api } from '../config/axios';
 import { CONFIG } from '../config/env';
 import { buildPdfUrl } from '../utils/pdfUrlUtils';
+import { buscarClientePorIdentificacion as buscarClienteEnDirectorio } from './clienteDirectorio.service';
 
 /**
  * Servicio para interactuar con el backend de Guías
@@ -105,10 +106,7 @@ export const GuiaService = {
 
   // ── Clientes (usa API de clientesfp) ─────────────────
   buscarClientePorIdentificacion: async (identificacion) => {
-    const response = await clienteApi.get('/cliente/clientebusquedaIdentificacion', { 
-      params: { identificacion_busqueda: identificacion } 
-    });
-    return response.data;
+    return buscarClienteEnDirectorio(identificacion);
   },
 
   // ── Sucursales / Origen ────────────────────────────────

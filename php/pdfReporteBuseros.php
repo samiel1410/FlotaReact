@@ -19,6 +19,14 @@ try {
     $conn = conexion();
     mysqli_query($conn, "SET SESSION sql_mode = ''");
 
+    // El socio del bus vive en bus_socios (N:N) desde la migración; se consulta
+    // solo si existe para no romper instalaciones antiguas.
+    $tieneBusSocios = false;
+    $rsTablaSocios = @mysqli_query($conn, "SHOW TABLES LIKE 'bus_socios'");
+    if ($rsTablaSocios && mysqli_num_rows($rsTablaSocios) > 0) {
+        $tieneBusSocios = true;
+    }
+
     // Parámetros de filtro
     $per_codigo  = trim($_GET['per_codigo'] ?? '');
     $bus_codigo  = trim($_GET['bus_codigo'] ?? '');
@@ -51,11 +59,33 @@ try {
     // Usuario para pie de firma/impresión
     $usuario_impresion = $_SESSION['nombre_usuario'] ?? $_SESSION['username'] ?? $_SESSION['usuario'] ?? 'SYSDBA';
 
+    // ─── SOCIO DEL BUS ────────────────────────────────────────────────────────
+    // El socio NO es el chofer del viaje: se toma de bus_socios (un socio activo
+    // por bus para no duplicar viajes) y, si no existe, de buses.id_fksocio_buses.
+    $socioNombreExpr = "TRIM(CONCAT(COALESCE(soc.per_apellidos_personal, ''), ' ', COALESCE(soc.per_nombres_persona, '')))";
+    if ($tieneBusSocios) {
+        $joinSocioBus = "
+          LEFT JOIN (
+            SELECT bsx.id_bus, MIN(bsx.id_socio) AS id_socio
+              FROM bus_socios bsx
+             WHERE bsx.activo = 1
+             GROUP BY bsx.id_bus
+          ) bs ON bs.id_bus = bu.id_buses
+          LEFT JOIN personal soc ON soc.id_personal = COALESCE(bs.id_socio, bu.id_fksocio_buses)
+        ";
+        $socioIdExpr = "COALESCE(bs.id_socio, bu.id_fksocio_buses)";
+    } else {
+        $joinSocioBus = "
+          LEFT JOIN personal soc ON soc.id_personal = bu.id_fksocio_buses
+        ";
+        $socioIdExpr = "bu.id_fksocio_buses";
+    }
+
     // ─── CONSTRUIR WHERE ──────────────────────────────────────────────────────
     $where = " WHERE 1=1 ";
     if (!empty($per_codigo) && $per_codigo !== "0") {
         $val = intval($per_codigo);
-        $where .= " AND (v.id_fkchofer_viajes = $val OR bu.id_fksocio_buses = $val) ";
+        $where .= " AND ($socioIdExpr = $val OR v.id_fkchofer_viajes = $val) ";
     }
     if (!empty($bus_codigo) && $bus_codigo !== "0") {
         $val = mysqli_real_escape_string($conn, $bus_codigo);
@@ -67,7 +97,7 @@ try {
     }
     if (!empty($per_nombre)) {
         $val = mysqli_real_escape_string($conn, $per_nombre);
-        $where .= " AND CONCAT(COALESCE(p.per_nombres_persona,''), ' ', COALESCE(p.per_apellidos_personal,'')) LIKE '%$val%' ";
+        $where .= " AND $socioNombreExpr LIKE '%$val%' ";
     }
     if (!empty($bus_placa)) {
         $val = mysqli_real_escape_string($conn, $bus_placa);
@@ -102,7 +132,7 @@ try {
         SELECT 
           v.id_viajes as viaje,
           r.nombre_rutas as ruta,
-          TRIM(CONCAT(COALESCE(p.per_apellidos_personal, ''), ' ', COALESCE(p.per_nombres_persona, ''))) as socio,
+          $socioNombreExpr as socio,
           v.fecha_cierre,
           IFNULL(TIME_FORMAT(v.hora_origen_salida, '%H:%i'), '') as hora_salida,
           COALESCE(c.retenido, 0) as retenido,
@@ -122,7 +152,7 @@ try {
                     OR bnx.id_socio = p.id_personal)
           ), 0) as bonos,
           COALESCE(bu.disco_buses, '-') as bus_disco,
-          p.id_personal as per_codigo
+          $socioIdExpr as per_codigo
         FROM viajes v
           LEFT JOIN (
             SELECT c.id_fkviajes_cobros AS vid,
@@ -155,6 +185,7 @@ try {
           LEFT JOIN personal p ON v.id_fkchofer_viajes = p.id_personal
           LEFT JOIN rutas r ON v.id_fkruta_viajes = r.id_rutas
           LEFT JOIN buses bu ON v.id_fkbus_viajes = bu.id_buses
+          $joinSocioBus
         $where
       ) t
       WHERE (t.facturas > 0 OR t.retenido > 0 OR t.bonos > 0)

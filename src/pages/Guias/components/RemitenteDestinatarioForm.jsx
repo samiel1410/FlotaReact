@@ -10,7 +10,8 @@ import {
   maxLengthIdentificacion,
   sanitizarIdentificacion
 } from '../../../utils/identificacionUtils';
-import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
+import { validarCorreo, describirCorreo, normalizarCorreo } from '../../../utils/emailValidation';
+import { normalizarTelefono } from '../../../services/clienteDirectorio.service';
 
 export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioFound, onDestinatarioAutoFill, autoCompletarDestinatario = true, error, resetSignal = 0 }) => {
   const [busqueda, setBusqueda] = useState('');
@@ -82,9 +83,10 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
           cedula: cli.identificacion_cliente || cli.cedula || cli.ruc_cliente,
           nombres: cli.nombre_cliente || cli.nombres || '',
           direccion: cli.direccion_cliente || cli.direccion || '',
-          telefono: cli.telefono_cliente || cli.telefono || '',
-          email: cli.email_cliente || cli.correo_cliente || cli.email || '',
+          telefono: normalizarTelefono(cli.telefono_cliente ?? cli.telefono),
+          email: normalizarCorreo(cli.email_cliente ?? cli.correo_cliente ?? cli.email),
           telefono2: cli.telefono2 || '',
+          fecha_nacimiento: cli.fecha_nacimiento || '',
           tipo_identificacion: inferirTipoIdentificacion(
             cli.identificacion_cliente || cli.cedula || cli.ruc_cliente,
             cli.tipo_identificacion_cliente || cli.tipo_identificacion
@@ -92,12 +94,18 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
         };
         
         const validacionEmailCliente = validarCorreo(clienteData.email, { permitirVacio: true });
-        if (!clienteData.email || !clienteData.telefono || !validacionEmailCliente.valido) {
-          toast.error(
-            clienteData.email && !validacionEmailCliente.valido
-              ? `El correo del ${tipo.toLowerCase()} no es válido: ${describirCorreo(validacionEmailCliente)}`
-              : `El ${tipo.toLowerCase()} no tiene correo o teléfono. Debe actualizarlos para continuar.`
-          );
+        const faltaTelefono = !clienteData.telefono;
+        const faltaCorreo = !clienteData.email || !validacionEmailCliente.valido;
+        if (faltaCorreo || faltaTelefono) {
+          if (clienteData.email && !validacionEmailCliente.valido) {
+            toast.error(`El correo del ${tipo.toLowerCase()} no es válido: ${describirCorreo(validacionEmailCliente)}`);
+          } else if (faltaCorreo && faltaTelefono) {
+            toast.error(`El ${tipo.toLowerCase()} no tiene correo ni teléfono registrados. Complete ambos datos para continuar.`);
+          } else if (faltaCorreo) {
+            toast.error(`El ${tipo.toLowerCase()} no tiene un correo válido registrado. Complete el correo para continuar.`);
+          } else {
+            toast.error(`El ${tipo.toLowerCase()} no tiene teléfono registrado. Complete el teléfono para continuar.`);
+          }
           setEditFormData({
             id_cliente: clienteData.id_cliente,
             identificacion_cliente: clienteData.cedula || '',
@@ -106,6 +114,7 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
             direccion_cliente: clienteData.direccion || '',
             telefono_cliente: (clienteData.telefono || '').replace(/\D/g, '').slice(0, 10),
             correo_cliente: clienteData.email || '',
+            fecha_nacimiento: clienteData.fecha_nacimiento || '',
             provincia: cli.provincia || '',
             canton: cli.canton || '',
             telefono2: clienteData.telefono2 || ''
@@ -167,13 +176,15 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
       }
     }
     setLoading(true);
+    const emailNuevo = normalizarCorreo(newCliente.correo_cliente);
+    const telefonoNuevo = normalizarTelefono(newCliente.telefono_cliente).slice(0, 10);
     const clienteData = {
       id_cliente: null,
       cedula: newCliente.identificacion_cliente,
       nombres: newCliente.nombre_cliente,
       direccion: newCliente.direccion_cliente,
-      telefono: newCliente.telefono_cliente,
-      email: newCliente.correo_cliente,
+      telefono: telefonoNuevo,
+      email: emailNuevo,
       telefono2: newCliente.telefono2,
       tipo_identificacion: inferirTipoIdentificacion(
         newCliente.identificacion_cliente,
@@ -188,11 +199,16 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
         tipo_identificacion_cliente: newCliente.tipo_identificacion_cliente,
         nombre_cliente: newCliente.nombre_cliente,
         direccion_cliente: newCliente.direccion_cliente,
-        correo_cliente: newCliente.correo_cliente,
-        telefono_cliente: (newCliente.telefono_cliente || '').replace(/\D/g, '').slice(0, 10)
+        correo_cliente: emailNuevo,
+        telefono_cliente: telefonoNuevo
       });
       const creado = respuesta?.data?.data?.[0];
-      onChange({ ...clienteData, id_cliente: creado?.id_cliente ?? null });
+      onChange({
+        ...clienteData,
+        id_cliente: creado?.id_cliente ?? null,
+        email: normalizarCorreo(creado?.email_cliente ?? emailNuevo),
+        telefono: normalizarTelefono(creado?.telefono_cliente ?? telefonoNuevo)
+      });
       setShowCreateForm(false);
       if (respuesta?.data?.success === false) {
         toast(
@@ -252,23 +268,52 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
         direccion_cliente: editFormData.direccion_cliente,
         correo_cliente: editFormData.correo_cliente || editFormData.email_cliente || '',
         telefono_cliente: (editFormData.telefono_cliente || '').replace(/\D/g, '').slice(0, 10),
-        fecha_nacimiento: editFormData.fecha_nacimiento || ''
+        // Vacío no es una fecha válida para MySQL: el backend conserva la
+        // fecha de nacimiento cuando no se envía.
+        fecha_nacimiento: editFormData.fecha_nacimiento || null
       };
       const respuesta = await clienteApi.post('/cliente/actualizarCliente', payload);
       if (respuesta?.data?.success === false) {
         toast.error(respuesta.data.mensaje || respuesta.data.message || 'No se pudo actualizar el cliente');
         return;
       }
-      
+
+      // La respuesta puede no traer la fila; en ese caso se relee el
+      // directorio para confirmar que correo y teléfono quedaron guardados.
+      let registroGuardado = respuesta?.data?.data?.[0] || null;
+      if (!registroGuardado) {
+        try {
+          const verificacion = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
+            params: { identificacion_busqueda: payload.identificacion_cliente }
+          });
+          registroGuardado = verificacion?.data?.data?.[0] || null;
+        } catch (e) {
+          console.warn('No se pudo verificar el cliente actualizado:', e?.message);
+        }
+      }
+
+      const emailGuardado = normalizarCorreo(
+        registroGuardado?.email_cliente ?? registroGuardado?.correo_cliente ?? payload.correo_cliente
+      );
+      const telefonoGuardado = normalizarTelefono(
+        registroGuardado?.telefono_cliente ?? payload.telefono_cliente
+      );
+
+      if (registroGuardado && (!emailGuardado || !telefonoGuardado)) {
+        toast.error('El directorio de clientes no guardó el correo o el teléfono. Intente nuevamente.');
+        return;
+      }
+
       // Actualizar el estado local del cliente
       const clienteActualizado = {
         ...(cliente || {}),
-        id_cliente: editFormData.id_cliente || cliente?.id_cliente,
-        cedula: editFormData.identificacion_cliente,
-        nombres: editFormData.nombre_cliente,
-        direccion: editFormData.direccion_cliente,
-        telefono: (editFormData.telefono_cliente || '').replace(/\D/g, '').slice(0, 10),
-        email: editFormData.correo_cliente || editFormData.email_cliente || '',
+        id_cliente: registroGuardado?.id_cliente || editFormData.id_cliente || cliente?.id_cliente,
+        cedula: registroGuardado?.identificacion_cliente || editFormData.identificacion_cliente,
+        nombres: registroGuardado?.nombre_cliente || editFormData.nombre_cliente,
+        direccion: registroGuardado?.direccion_cliente || editFormData.direccion_cliente,
+        telefono: telefonoGuardado || (editFormData.telefono_cliente || '').replace(/\D/g, '').slice(0, 10),
+        email: emailGuardado,
+        fecha_nacimiento: registroGuardado?.fecha_nacimiento || editFormData.fecha_nacimiento || '',
         tipo_identificacion: editFormData.tipo_identificacion_cliente,
         telefono2: editFormData.telefono2 || ''
       };
@@ -289,7 +334,12 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
       toast.success(`${tipo} actualizado exitosamente`);
     } catch (error) {
       console.error('Error actualizando cliente:', error);
-      toast.error(error?.response?.data?.message || 'Error al actualizar el cliente');
+      toast.error(
+        error?.response?.data?.mensaje
+        || error?.response?.data?.message
+        || error?.mensajeUsuario
+        || 'Error al actualizar el cliente'
+      );
     } finally {
       setEditLoading(false);
     }
@@ -433,8 +483,9 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
                   tipo_identificacion_cliente: inferirTipoIdentificacion(cliente.cedula, cliente.tipo_identificacion),
                   nombre_cliente: cliente.nombres || '',
                   direccion_cliente: cliente.direccion || '',
-                  telefono_cliente: (cliente.telefono || '').replace(/\D/g, '').slice(0, 10),
-                  correo_cliente: cliente.email || '',
+                  telefono_cliente: normalizarTelefono(cliente.telefono).slice(0, 10),
+                  correo_cliente: normalizarCorreo(cliente.email),
+                  fecha_nacimiento: cliente.fecha_nacimiento || '',
                   provincia: cliente.provincia || '',
                   canton: cliente.canton || '',
                   telefono2: cliente.telefono2 || ''

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useForm, Controller, useWatch } from 'react-hook-form';
-import { api } from '../../../config/axios';
+import { api, clienteApi } from '../../../config/axios';
 import { CONFIG } from '../../../config/env';
 import toast from 'react-hot-toast';
-import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
+import { validarCorreo, describirCorreo, normalizarCorreo } from '../../../utils/emailValidation';
+import { normalizarTelefono } from '../../../services/clienteDirectorio.service';
 import {
   validarIdentificacion,
   tipoIdentificacionACodigoCorto,
@@ -64,6 +65,50 @@ const ClienteForm = ({ initialData, onSubmit, onCancel }) => {
       if (res.data?.success && res.data?.tipo !== 3) {
         toast.success(isEditing ? 'Cliente actualizado' : 'Cliente creado');
         onSubmit(data);
+
+        // Las guías buscan en el directorio central (clientesfp), no en la
+        // base del tenant. Sin este espejo, un cliente registrado aquí volvía
+        // a pedir correo/teléfono la primera vez que se usaba en una guía.
+        try {
+          // Busca el registro central por la identificación anterior y por la
+          // nueva, para no duplicarlo si en este formulario se cambió el documento.
+          const identificaciones = [
+            initialData?.identificacion_cliente,
+            data.identificacion_cliente
+          ].filter(Boolean);
+
+          let centralActual = null;
+          for (const identificacion of [...new Set(identificaciones)]) {
+            const busqueda = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
+              params: { identificacion_busqueda: identificacion }
+            });
+            centralActual = busqueda?.data?.data?.[0] || null;
+            if (centralActual) break;
+          }
+
+          // Nunca borrar un contacto que ya existía en el directorio central.
+          const correo = normalizarCorreo(data.email_cliente)
+            || normalizarCorreo(centralActual?.email_cliente);
+          const telefono = payload.telefono_cliente
+            || normalizarTelefono(centralActual?.telefono_cliente);
+
+          await clienteApi.post('/cliente/ingresarActualizarCliente', {
+            id_cliente: centralActual?.id_cliente ?? null,
+            identificacion_cliente: data.identificacion_cliente,
+            tipo_identificacion_cliente: payload.tipo_identificacion_cliente,
+            nombre_cliente: data.nombre_cliente,
+            direccion_cliente: data.direccion_cliente,
+            correo_cliente: correo,
+            telefono_cliente: telefono,
+            fecha_nacimiento: null,
+          });
+        } catch (syncError) {
+          console.warn('No se pudo sincronizar el cliente con el directorio central:', syncError?.message);
+          toast('El cliente se guardó, pero no se pudo sincronizar con el directorio de guías.', {
+            icon: '⚠️',
+            duration: 5000
+          });
+        }
       } else if (res.data?.success && res.data?.tipo === 3 && isEditing) {
         toast.error('No se actualizó el cliente: no se envió su identificador.');
       } else {

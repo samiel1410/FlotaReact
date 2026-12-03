@@ -131,7 +131,7 @@ const ModalReversarDespacho = ({ trip, onClose, onReversado }) => {
             <div className="text-[11px] leading-relaxed space-y-1">
               <p className="font-bold">Efectos de la reversión:</p>
               <ul className="list-disc list-inside space-y-0.5 text-slate-600 font-medium">
-                <li>El viaje volverá al estado <span className="font-bold text-emerald-700">"En Curso"</span>.</li>
+                <li>Si no quedan otros despachos del viaje, volverá al estado <span className="font-bold text-emerald-700">"En Curso"</span>.</li>
                 <li>Las <span className="font-bold text-slate-800">multas y deudas de socio</span> deducidas regresarán a su saldo pendiente.</li>
                 <li>Los <span className="font-bold text-slate-800">cobros del bus</span> retenidos volverán a estar pendientes.</li>
                 <li>Se guardará un historial de auditoría con el usuario y motivo.</li>
