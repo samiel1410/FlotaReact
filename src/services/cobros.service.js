@@ -52,6 +52,15 @@ class CobrosService {
     }
   }
 
+  async listarSociosCuotaAdmin() {
+    try {
+      const res = await api.get('/deuda/sociosCuotaAdmin');
+      return { success: res.data?.success, data: res.data?.data || [], total: res.data?.total || 0 };
+    } catch (error) {
+      return { success: false, data: [], total: 0, message: error.response?.data?.error || 'Error al cargar socios' };
+    }
+  }
+
   async anularDeuda(data) {
     try {
       const res = await api.post('/deuda/anular', data);

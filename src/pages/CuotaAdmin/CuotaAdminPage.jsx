@@ -61,6 +61,47 @@ export const CuotaAdminPage = () => {
   const [valorGen, setValorGen] = useState('700.00');
   const [generando, setGenerando] = useState(false);
 
+  // ── Generación Individual ────────────────────────────────────
+  const [modoGen, setModoGen] = useState('masivo'); // 'masivo' | 'individual'
+  const [socios, setSocios] = useState([]);
+  const [loadingSocios, setLoadingSocios] = useState(false);
+  const [socioGen, setSocioGen] = useState('');
+  const [busquedaSocio, setBusquedaSocio] = useState('');
+
+  const socioSeleccionado = useMemo(
+    () => socios.find((s) => String(s.id_socio) === String(socioGen)) || null,
+    [socios, socioGen]
+  );
+
+  const sociosFiltrados = useMemo(() => {
+    const s = busquedaSocio.trim().toLowerCase();
+    if (!s) return socios;
+    return socios.filter((item) => {
+      const nombre = (item.socio_nombre || '').toLowerCase();
+      const cedula = String(item.socio_cedula || '').toLowerCase();
+      const discos = String(item.discos || '').toLowerCase();
+      return nombre.includes(s) || cedula.includes(s) || discos.includes(s);
+    });
+  }, [socios, busquedaSocio]);
+
+  const cargarSocios = useCallback(async () => {
+    setLoadingSocios(true);
+    try {
+      const res = await cobrosService.listarSociosCuotaAdmin();
+      if (res.success) setSocios(res.data || []);
+      else toast.error(res.message || 'No se pudieron cargar los socios');
+    } catch {
+      toast.error('Error al cargar socios');
+    } finally {
+      setLoadingSocios(false);
+    }
+  }, []);
+
+  const abrirGenerarModal = () => {
+    setShowGenerarModal(true);
+    if (socios.length === 0) cargarSocios();
+  };
+
   const years = useMemo(() => {
     return Array.from({ length: 5 }, (_, i) => String(now.getFullYear() - 2 + i));
   }, [now]);
@@ -157,17 +198,29 @@ export const CuotaAdminPage = () => {
     return { emitido, pagado, pendiente };
   }, [filteredData, totales]);
 
-  // ── Generar Cuota Masiva ─────────────────────────────────────
+  // ── Generar Cuota (masiva o individual) ──────────────────────
   const handleGenerarCuota = async (e) => {
     e?.preventDefault();
     const mesObj = MESES.find((m) => m.value === mesGen);
+    const esIndividual = modoGen === 'individual';
+
+    if (esIndividual && !socioSeleccionado) {
+      toast.error('Seleccione un socio para generar la cuota');
+      return;
+    }
+
+    const detalleDestino = esIndividual
+      ? `<b>Socio:</b> ${socioSeleccionado.socio_nombre || 'Socio'}${socioSeleccionado.socio_cedula ? ` (${socioSeleccionado.socio_cedula})` : ''}<br>
+         <b>Bus:</b> ${socioSeleccionado.discos || 'Sin disco'}<br>`
+      : 'Se generará una deuda automática para todos los socios con buses activos.<br><br>';
+
     const confirm = await dialog.fire({
-      title: '¿Generar cuota administrativa mensual?',
+      title: esIndividual ? '¿Generar cuota administrativa individual?' : '¿Generar cuota administrativa mensual?',
       html: `
         <div style="text-align:left; font-size:13px; line-height:1.6;">
-          Se generará una deuda automática para todos los socios con buses activos.<br><br>
+          ${detalleDestino}
           <b>Periodo:</b> ${mesObj?.label} ${anioGen}<br>
-          <b>Valor por socio:</b> $${parseFloat(valorGen).toFixed(2)}<br>
+          <b>Valor:</b> $${parseFloat(valorGen).toFixed(2)}<br>
         </div>
       `,
       icon: 'question',
@@ -181,19 +234,24 @@ export const CuotaAdminPage = () => {
 
     setGenerando(true);
     try {
-      const res = await cobrosService.generarCuotaMensual({
+      const payload = {
         mes: mesGen,
         anio: anioGen,
         valor: valorGen,
         concepto: `Cuota administrativa ${mesObj?.label} ${anioGen}`,
-      });
+      };
+      if (esIndividual) payload.id_socio = socioSeleccionado.id_socio;
+
+      const res = await cobrosService.generarCuotaMensual(payload);
       if (res.success) {
         const d = res.data || {};
         dialog.fire({
-          title: d.fallidos ? 'Cuotas Generadas con Observaciones' : 'Cuotas Generadas con Éxito',
-          html: `Se registraron <b>${d.insertados || 0}</b> cuotas administrativas de un total de <b>${d.total_socios || 0}</b> socios activos.`
-            + (d.omitidos ? `<br><span style="color:#64748b;">Omitidas (ya existían): <b>${d.omitidos}</b></span>` : '')
-            + (d.fallidos ? `<br><span style="color:#dc2626;">Con error: <b>${d.fallidos}</b></span>` : ''),
+          title: esIndividual ? 'Cuota Individual Generada' : (d.fallidos ? 'Cuotas Generadas con Observaciones' : 'Cuotas Generadas con Éxito'),
+          html: esIndividual
+            ? (res.message || 'Cuota generada correctamente.')
+            : `Se registraron <b>${d.insertados || 0}</b> cuotas administrativas de un total de <b>${d.total_socios || 0}</b> socios activos.`
+              + (d.omitidos ? `<br><span style="color:#64748b;">Omitidas (ya existían): <b>${d.omitidos}</b></span>` : '')
+              + (d.fallidos ? `<br><span style="color:#dc2626;">Con error: <b>${d.fallidos}</b></span>` : ''),
           icon: d.fallidos ? 'warning' : 'success',
           confirmButtonColor: '#2563eb',
         });
@@ -329,11 +387,11 @@ export const CuotaAdminPage = () => {
 
             <button
               type="button"
-              onClick={() => setShowGenerarModal(true)}
+              onClick={abrirGenerarModal}
               className="h-9 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm active:scale-95"
             >
               <i className="fas fa-plus-circle" />
-              <span>Generar Cuota Mensual</span>
+              <span>Generar Cuota</span>
             </button>
           </div>
         </div>
@@ -632,7 +690,7 @@ export const CuotaAdminPage = () => {
           onClick={() => setShowGenerarModal(false)}
         >
           <div
-            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto border border-slate-200 animate-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-slate-50 px-6 py-4 flex items-center justify-between border-b border-slate-200">
@@ -641,8 +699,10 @@ export const CuotaAdminPage = () => {
                   <i className="fas fa-calendar-plus text-sm" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-800">Generar Cuota Administrativa Mensual</h3>
-                  <p className="text-[11px] text-slate-500 font-medium">Emisión masiva de deudas a todos los socios activos</p>
+                  <h3 className="text-sm font-extrabold text-slate-800">Generar Cuota Administrativa</h3>
+                  <p className="text-[11px] text-slate-500 font-medium">
+                    {modoGen === 'individual' ? 'Emisión de cuota para un socio específico' : 'Emisión masiva de deudas a todos los socios activos'}
+                  </p>
                 </div>
               </div>
               <button
@@ -655,12 +715,94 @@ export const CuotaAdminPage = () => {
             </div>
 
             <form onSubmit={handleGenerarCuota} className="p-6 space-y-4">
-              <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-3.5">
-                <p className="text-xs text-blue-800 font-medium leading-relaxed">
-                  <i className="fas fa-info-circle text-blue-600 mr-1.5" />
-                  Se generará una cuota administrativa para <b>todos los socios con buses operativos</b>. La deuda se descontará automáticamente en los despachos de viaje.
-                </p>
+              {/* Selector de modo: masivo / individual */}
+              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setModoGen('masivo')}
+                  className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    modoGen === 'masivo' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <i className="fas fa-users text-[11px]" />
+                  Masiva (todos)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModoGen('individual')}
+                  className={`h-9 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    modoGen === 'individual' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  <i className="fas fa-user text-[11px]" />
+                  Individual
+                </button>
               </div>
+
+              {modoGen === 'individual' ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Socio <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative mb-2">
+                      <i className="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                      <input
+                        type="text"
+                        value={busquedaSocio}
+                        onChange={(e) => setBusquedaSocio(e.target.value)}
+                        placeholder="Buscar por nombre, cédula o disco..."
+                        className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
+                      />
+                    </div>
+                    {loadingSocios ? (
+                      <div className="h-10 flex items-center justify-center gap-2 text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl">
+                        <i className="fas fa-spinner fa-spin text-blue-600" /> Cargando socios...
+                      </div>
+                    ) : (
+                      <select
+                        value={socioGen}
+                        onChange={(e) => setSocioGen(e.target.value)}
+                        className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 font-semibold"
+                      >
+                        <option value="">
+                          {sociosFiltrados.length === 0 ? '— Sin coincidencias —' : '— Seleccione un socio —'}
+                        </option>
+                        {sociosFiltrados.map((s) => (
+                          <option key={s.id_socio} value={s.id_socio}>
+                            {s.socio_nombre || `Socio ${s.id_socio}`}
+                            {s.socio_cedula ? ` · ${s.socio_cedula}` : ''}
+                            {s.discos ? ` · Bus ${s.discos}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+
+                  {socioSeleccionado && (
+                    <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-3.5 text-xs text-blue-900 space-y-0.5">
+                      <p className="font-bold">{socioSeleccionado.socio_nombre || 'Socio'}</p>
+                      <p className="text-blue-700">
+                        Cédula: {socioSeleccionado.socio_cedula || '-'} · Bus: {socioSeleccionado.discos || '-'}
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
+                    <p className="text-xs text-amber-800 font-medium leading-relaxed">
+                      <i className="fas fa-info-circle text-amber-600 mr-1.5" />
+                      Se generará <b>una sola cuota</b> para el socio en el periodo seleccionado. Si ya existe una cuota de ese periodo, se omitirá.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-3.5">
+                  <p className="text-xs text-blue-800 font-medium leading-relaxed">
+                    <i className="fas fa-info-circle text-blue-600 mr-1.5" />
+                    Se generará una cuota administrativa para <b>todos los socios con buses operativos</b>. La deuda se descontará automáticamente en los despachos de viaje.
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -696,7 +838,7 @@ export const CuotaAdminPage = () => {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Valor por Socio ($) <span className="text-rose-500">*</span>
+                  {modoGen === 'individual' ? 'Valor de la Cuota ($)' : 'Valor por Socio ($)'} <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">$</span>
@@ -722,11 +864,11 @@ export const CuotaAdminPage = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={generando || !valorGen}
+                  disabled={generando || !valorGen || (modoGen === 'individual' && !socioGen)}
                   className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5"
                 >
                   {generando ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-play" />}
-                  <span>{generando ? 'Generando cuotas...' : 'Generar Cuotas'}</span>
+                  <span>{generando ? 'Generando...' : (modoGen === 'individual' ? 'Generar Cuota' : 'Generar Cuotas')}</span>
                 </button>
               </div>
             </form>
