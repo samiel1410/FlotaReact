@@ -254,7 +254,7 @@ export const DespachoRetencionesModal = ({
                 {valores?.promesa_vigente && (
                   <span
                     className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-200"
-                    title="La promesa vigente exime las deudas que cubre (su origen y la cuota administrativa). Las multas u obligaciones generadas después y las tarifas del despacho (unión, accidentes) se siguen reteniendo."
+                    title="La promesa vigente exime toda la retención del despacho: deudas del socio, cuota administrativa, cuota de accidentes, consorcio y multas. Se entrega el 100% de la venta mientras esté activa."
                   >
                     Promesa de pago vigente
                   </span>
