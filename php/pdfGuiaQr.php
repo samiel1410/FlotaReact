@@ -94,6 +94,7 @@ if ($id_fkcompania_asociada > 0) {
     d.numero_contacto 
   FROM compania_asociada ca
   LEFT JOIN destino d ON d.lugar_destino = '$destino_escaped'
+    AND d.idfk_compania_asociada_destino = ca.id_compania_asociada
   WHERE ca.id_compania_asociada = $id_fkcompania_asociada 
   LIMIT 1";
   $recuperar_detalles_compnai = mysqli_query($conn, $query_datos_compania);

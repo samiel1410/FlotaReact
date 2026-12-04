@@ -18,7 +18,7 @@ date_default_timezone_set('America/Guayaquil');
 // TTL corto (60s): ventana pequeña de posible stale si la guía se cobra justo después de imprimir.
 define('GUIAIMP_FAST_TTL', 60);
 // Cambiar la versión invalida los PDFs cacheados cuando cambia el diseño del ticket.
-define('GUIAIMP_LAYOUT_VERSION', 'guia-recepcion-dir-v8');
+define('GUIAIMP_LAYOUT_VERSION', 'guia-recepcion-dir-v9');
 
 try {
     $t0 = microtime(true);
@@ -215,6 +215,7 @@ try {
             d.direccion_exacta 
         FROM compania_asociada ca
         LEFT JOIN destino d ON d.lugar_destino = '$destino_escaped'
+            AND d.idfk_compania_asociada_destino = ca.id_compania_asociada
         WHERE ca.id_compania_asociada = $id_fkcompania_asociada 
         LIMIT 1";
         $rec_comp = mysqli_query($conn, $query_datos_compania);
