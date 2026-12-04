@@ -232,10 +232,9 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
           <i className="fas fa-info-circle text-blue-600 mt-0.5" />
           <div>
             Mientras la promesa esté vigente y no pase el día <b>{diaCorte}</b>, el despacho del bus/socio
-            no retiene las <b>deudas que cubre</b> (su deuda de origen y, si es de cuota administrativa,
-            toda esa cuota). Las <b>multas u obligaciones generadas después</b> de la promesa y las
-            <b> tarifas fijas del despacho</b> (unión, accidentes, etc.) se siguen reteniendo. Desde el día
-            siguiente al corte la retención vuelve a aplicar aunque la fecha prometida sea posterior.
+            <b> no retiene nada</b>: ni la cuota administrativa, ni las tarifas fijas del despacho
+            (accidentes, unión/consorcio), ni multas u otras deudas. Desde el día siguiente al corte la
+            retención vuelve a aplicar aunque la fecha prometida sea posterior.
           </div>
         </div>
 

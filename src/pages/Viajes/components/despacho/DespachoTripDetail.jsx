@@ -747,6 +747,24 @@ export const DespachoTripDetail = ({
             </div>
           )}
 
+          {/* La promesa de pago vigente exime TODA la retención: sin este aviso
+              el oficinista ve el viaje sin descuentos y cree que falló el cobro. */}
+          {desgloseRetencion.items.length === 0
+            && (detailData?.valores?.promesa_vigente || detailData?.valores?.motivo_sin_retencion === 'PROMESA_VIGENTE') && (
+            <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+              <div className="flex items-center gap-2">
+                <i className="fas fa-handshake-angle text-emerald-600 text-xs" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800">
+                  Promesa de pago vigente
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-emerald-900/80 font-semibold leading-snug">
+                Este bus tiene una promesa de pago activa: no se le retiene nada en este despacho
+                (ni cuota de accidentes, ni consorcio, ni cuota administrativa). Se entrega el 100% de la venta.
+              </p>
+            </div>
+          )}
+
           {/* Avisos de retenciones: deudas/cuotas pendientes del bus o socio.
               Son informativos y NO se imprimen en la hoja de despacho. */}
           {(detailData?.valores?.avisos_retencion || []).length > 0 && (
