@@ -11,7 +11,7 @@ import {
   sanitizarIdentificacion
 } from '../../../utils/identificacionUtils';
 import { validarCorreo, describirCorreo, normalizarCorreo } from '../../../utils/emailValidation';
-import { normalizarTelefono } from '../../../services/clienteDirectorio.service';
+import { normalizarTelefono, guardarContactoCliente } from '../../../services/clienteDirectorio.service';
 
 export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioFound, onDestinatarioAutoFill, autoCompletarDestinatario = true, error, resetSignal = 0 }) => {
   const [busqueda, setBusqueda] = useState('');
@@ -303,6 +303,17 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
         toast.error('El directorio de clientes no guardó el correo o el teléfono. Intente nuevamente.');
         return;
       }
+
+      // El directorio central ya quedó actualizado; este paso espeja el mismo
+      // contacto en la base del tenant para que el módulo Clientes lo muestre.
+      void guardarContactoCliente({
+        identificacion: payload.identificacion_cliente,
+        tipo_identificacion: payload.tipo_identificacion_cliente,
+        nombre: payload.nombre_cliente,
+        direccion: payload.direccion_cliente,
+        telefono: telefonoGuardado || payload.telefono_cliente,
+        email: emailGuardado || payload.correo_cliente,
+      });
 
       // Actualizar el estado local del cliente
       const clienteActualizado = {

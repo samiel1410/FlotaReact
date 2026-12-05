@@ -183,7 +183,11 @@ try {
             dv.id_despacho_viaje,
             dv.id_fkviaje_despacho_viaje AS id_viaje,
             dv.motivo_despacho_viaje,
-            dv.tarifa_despacho_viaje AS retenido,
+            (GREATEST(0, COALESCE(dv.tarifa_despacho_viaje, 0) - COALESCE((
+                SELECT SUM(dva.monto) FROM despacho_viaje_ajuste dva
+                 WHERE dva.id_despacho_viaje = dv.id_despacho_viaje
+                   AND dva.tipo = 'DEVOLUCION'
+            ), 0))) AS retenido,
             b.disco_buses,
             v.fecha_cierre,
             (SELECT COALESCE(SUM(bd.total_boleto_detalle), 0)

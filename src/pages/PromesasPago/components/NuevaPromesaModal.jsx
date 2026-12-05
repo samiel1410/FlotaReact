@@ -51,7 +51,7 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
   const [buses, setBuses] = useState([]);
   const [seleccionados, setSeleccionados] = useState(() => (initialItem?.id_bus ? [Number(initialItem.id_bus)] : []));
   const [textoBus, setTextoBus] = useState('');
-  const [cargandoBuses, setCargandoBuses] = useState(false);
+  const [cargandoBuses, setCargandoBuses] = useState(true);
   const [guardando, setGuardando] = useState(false);
 
   const cargarBuses = useCallback(async (texto = '') => {
@@ -68,10 +68,8 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
   }, []);
 
   useEffect(() => {
-    cargarBuses();
-  }, [cargarBuses]);
-
-  useEffect(() => {
+    // Búsqueda con debounce; también cubre la carga inicial (una sola
+    // petición, sin la llamada duplicada que hacía el efecto de montaje).
     const t = setTimeout(() => cargarBuses(textoBus), 350);
     return () => clearTimeout(t);
   }, [textoBus, cargarBuses]);
@@ -135,6 +133,7 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (guardando) return;
     const total = parseFloat(montoTotal);
     if (!total || total <= 0) {
       toast.error('Ingrese el monto total de la promesa');
@@ -185,6 +184,8 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
     } else if (initialItem) {
       payload.id_bus = initialItem.id_bus || undefined;
       payload.id_socio = initialItem.id_socio || undefined;
+      // CuotaAdminPage unifica deudas y cobros en `id_deuda`; cuando la fila
+      // es un cobro, ese campo contiene el id_cobros (ver listarDeudasClase).
       if (initialItem.fuente === 'cobro') payload.id_cobro = initialItem.id_deuda;
       else payload.id_deuda = initialItem.id_deuda;
     } else {
@@ -226,7 +227,7 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
   };
 
   return (
-    <Modal isOpen onClose={onClose} title="Nueva promesa de pago" width="max-w-4xl">
+    <Modal isOpen onClose={() => { if (!guardando) onClose?.(); }} title="Nueva promesa de pago" width="max-w-4xl">
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-800 flex items-start gap-2">
           <i className="fas fa-info-circle text-blue-600 mt-0.5" />
@@ -484,7 +485,8 @@ export const NuevaPromesaModal = ({ onClose, onSuccess, initialItem = null, modo
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            disabled={guardando}
+            className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Cancelar
           </button>

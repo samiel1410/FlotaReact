@@ -3,6 +3,7 @@ import { api, clienteApi } from '../../config/axios';
 import Swal from 'sweetalert2';
 import { useAuth } from '../../hooks/useAuth';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { guardarContactoCliente } from '../../services/clienteDirectorio.service';
 
 export const FacturacionBoletoSriPage = () => {
   const { user } = useAuth();
@@ -278,6 +279,18 @@ export const FacturacionBoletoSriPage = () => {
 
       const idBoleto = insertRes.data.id_boleto || insertRes.data.data?.id_boleto;
       addLog(`✅ Boleto registrado (ID: ${idBoleto})`);
+
+      // El correo/celular capturados para la factura deben quedar en el
+      // directorio: antes solo se guardaban en el boleto y el cliente que
+      // volvía a comprar los tenía que dictar otra vez.
+      void guardarContactoCliente({
+        identificacion: cliente.identificacion,
+        tipo_identificacion: cliente.tipo_identificacion,
+        nombre: cliente.nombres,
+        direccion: cliente.direccion,
+        telefono: cliente.celular,
+        email: cliente.correo,
+      });
 
       // Limpiar formulario inmediatamente
       limpiarFormulario();

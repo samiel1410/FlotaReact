@@ -570,6 +570,43 @@ export const PAGES_CONFIG = {
             }
           },
         },
+        {
+          id: 'cuotas-frecuencia',
+          icon: 'fas fa-coins',
+          tooltip: 'Cuotas por Frecuencia',
+          color: 'text-emerald-600 hover:bg-emerald-50',
+          handler: async (row, ctx) => {
+            try {
+              const confRes = await api.get('/configuracion/selectconfiguracion');
+              const conf = confRes?.data?.data?.[0] || {};
+              const habilitado = Number(conf.retenciones_por_frecuencia) === 1 || conf.retenciones_por_frecuencia === true;
+
+              if (!habilitado) {
+                Swal.fire({
+                  icon: 'info',
+                  title: 'Opción deshabilitada',
+                  html: 'Activa <b>Retenciones por Frecuencias</b> en <b>Configuración → Boletería</b> para configurar en qué frecuencias aplica cada cuota.',
+                  confirmButtonText: 'Entendido',
+                  confirmButtonColor: '#059669',
+                });
+                return;
+              }
+
+              const { CuotasFrecuenciaModal } = await import('../pages/Agencias/components/CuotasFrecuenciaModal');
+              if (ctx?.openCustomModal) {
+                ctx.openCustomModal(
+                  CuotasFrecuenciaModal,
+                  { initialData: row },
+                  `Cuotas por Frecuencia — ${row.nombre_sucursal || 'Agencia'}`,
+                  'max-w-5xl'
+                );
+              }
+            } catch (error) {
+              console.error('Error abriendo cuotas por frecuencia:', error);
+              toast.error('No se pudo abrir la configuración de cuotas por frecuencia');
+            }
+          },
+        },
       ],
     },
     formComponent: SucursalForm,
@@ -2825,7 +2862,7 @@ export const PAGES_CONFIG = {
           : <span className="text-slate-400">No</span>
       },
       {
-        key: 'cobrar_una_vez_dia', label: '1 vez/Día (bus+oficina)', render: v => v == 1
+        key: 'cobrar_una_vez_dia', label: '1 vez por viaje (oficina)', render: v => v == 1
           ? <span className="bg-violet-100 text-violet-700 px-2 py-0.5 rounded text-[9px] font-bold">Sí</span>
           : <span className="text-slate-400">No</span>
       },

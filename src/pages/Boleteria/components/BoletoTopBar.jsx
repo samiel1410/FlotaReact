@@ -7,7 +7,8 @@ export const BoletoTopBar = ({
   idViaje,
   currentAgencia,
   tiempoRestante,
-  horaViaje
+  horaViaje,
+  horaLimiteVenta
 }) => {
   return (
     <>
@@ -110,8 +111,12 @@ export const BoletoTopBar = ({
                 </div>
               </div>
               <div style={{ borderLeft: '1px solid #cbd5e1', paddingLeft: 6, lineHeight: 1.2 }}>
-                <div style={{ fontSize: 7, color: '#94a3b8', fontWeight: 600 }}>SALIDA</div>
-                <div style={{ fontSize: 12, fontWeight: 800, color: '#334155', fontFamily: 'monospace' }}>{horaViaje?.substring(0, 5)}</div>
+                <div style={{ fontSize: 7, color: '#94a3b8', fontWeight: 600 }}>
+                  {horaLimiteVenta ? 'VENTA HASTA' : 'SALIDA'}
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 800, color: '#334155', fontFamily: 'monospace' }}>
+                  {horaLimiteVenta || horaViaje?.substring(0, 5) || '--:--'}
+                </div>
               </div>
             </div>
           );

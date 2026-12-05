@@ -229,12 +229,19 @@ export const TipoCobroForm = ({
           </label>
           <select
             value={cobroTotal}
+            disabled={automatico === '1'}
             onChange={(e) => setCobroTotal(e.target.value)}
-            className="w-full h-9 px-3 text-[11px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white font-bold text-slate-700 transition-all"
+            className="w-full h-9 px-3 text-[11px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white font-bold text-slate-700 transition-all disabled:bg-slate-100 disabled:text-slate-400"
           >
             <option value="0">Limitado al % de retención de la agencia</option>
-            <option value="1">Deduce hasta el 100% de la recaudación de boletos</option>
+            <option value="1">Deduce hasta el 100% de la recaudación (solo cobros manuales / multas)</option>
           </select>
+          {automatico === '1' && (
+            <p className="mt-1 text-[10px] font-bold text-emerald-700 leading-snug">
+              Las cuotas fijas automáticas se descuentan del <b>sobrante del %</b> de la oficina.
+              En una oficina al 100% se descuentan de todo el 100%.
+            </p>
+          )}
         </div>
 
         <div>
@@ -261,10 +268,12 @@ export const TipoCobroForm = ({
             </div>
             <div>
               <h3 className="text-[11px] font-black text-slate-800 uppercase tracking-tight">
-                Oficinas / Sucursales que cobran este rubro
+                ¿En qué oficinas se retiene esta cuota?
               </h3>
               <p className="text-[9px] text-slate-500 font-medium">
-                Defina si este cobro aplica a nivel global o sólo en oficinas específicas
+                Con «Todas» se evalúa en cada viaje de cualquier oficina. Con oficinas específicas,
+                las demás no la cobrarán. Para limitarla a rutas u horarios use
+                <b> Agencias → Cuotas por Frecuencia</b>.
               </p>
             </div>
           </div>
@@ -297,6 +306,11 @@ export const TipoCobroForm = ({
 
         {!aplicaTodas && (
           <div className="pt-2 border-t border-slate-200/80 space-y-2.5 animate-fadeIn">
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-bold leading-snug text-amber-800">
+              Solo las oficinas seleccionadas podrán retener esta cuota (según su % de retención).
+              Los viajes de otras oficinas no la cobrarán. Para que se aplique en todos los viajes,
+              elige «Todas las oficinas».
+            </p>
             <div className="flex items-center justify-between gap-2">
               <div className="relative flex-1">
                 <i className="fas fa-search absolute left-2.5 top-2.5 text-slate-400 text-[10px]"></i>
@@ -325,7 +339,7 @@ export const TipoCobroForm = ({
                   Limpiar
                 </button>
                 <span className="text-[9px] font-black bg-indigo-50 text-indigo-700 px-2 py-1 rounded-lg border border-indigo-200">
-                  {selectedSucursales.length} seleccionada(s)
+                  {selectedSucursales.length} de {sucursalesList.length} oficina(s)
                 </span>
               </div>
             </div>

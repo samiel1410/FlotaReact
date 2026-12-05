@@ -6,11 +6,12 @@ import { api } from '../../../config/axios';
 import { cajaCobrosService } from '../../../services/cajaCobros.service';
 import { promesaPagoService } from '../../../services/promesaPago.service';
 import { getFormasPago } from '../../../services/formapago.service';
+import { toLocalDate } from '../../../utils/dateUtils';
 import { buildPdfUrl } from '../../../utils/pdfUrlUtils';
 import toast from 'react-hot-toast';
 
 const formatCurrency = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
-const hoyISO = () => new Date().toISOString().slice(0, 10);
+const hoyISO = () => toLocalDate();
 const formatoFecha = (f) => {
   if (!f) return '-';
   const solo = String(f).slice(0, 10);
@@ -84,6 +85,8 @@ export const PagoPromesaModal = ({ cuota, onClose, onSuccess }) => {
     }
     if (file.size > 4 * 1024 * 1024) {
       toast.error('El archivo no puede superar 4 MB');
+      e.target.value = '';
+      setArchivo(null);
       return;
     }
     const reader = new FileReader();
@@ -93,6 +96,7 @@ export const PagoPromesaModal = ({ cuota, onClose, onSuccess }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (guardando) return;
     const valor = parseFloat(monto);
     if (!valor || valor <= 0) {
       toast.error('Ingrese un monto válido');
@@ -143,6 +147,20 @@ export const PagoPromesaModal = ({ cuota, onClose, onSuccess }) => {
         return;
       }
 
+      // La deuda ya se había cobrado en ventanilla: el backend cierra la
+      // promesa sola y no genera comprobante. Antes esto llegaba como error.
+      if (res.data?.pagada_en_ventanilla) {
+        await dialog.fire({
+          title: 'Promesa cumplida',
+          text: res.message || 'La cuota administrativa ya fue pagada en ventanilla. La promesa quedó cumplida.',
+          icon: 'info',
+          confirmButtonText: 'Cerrar',
+        });
+        onSuccess?.();
+        onClose?.();
+        return;
+      }
+
       const comp = res.data?.comprobante;
       const result = await dialog.fire({
         title: res.data?.cuota_completada ? 'Cuota pagada' : 'Abono registrado',
@@ -180,7 +198,7 @@ export const PagoPromesaModal = ({ cuota, onClose, onSuccess }) => {
 
   return (
     <>
-      <Modal isOpen onClose={onClose} title="Cobrar promesa de pago" width="max-w-lg">
+      <Modal isOpen onClose={() => { if (!guardando) onClose?.(); }} title="Cobrar promesa de pago" width="max-w-lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1.5">
             <div className="flex items-center justify-between">
@@ -314,7 +332,8 @@ export const PagoPromesaModal = ({ cuota, onClose, onSuccess }) => {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              disabled={guardando}
+              className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Cancelar
             </button>

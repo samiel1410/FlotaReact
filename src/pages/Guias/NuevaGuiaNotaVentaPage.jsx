@@ -9,6 +9,7 @@ import Modal from '../../components/common/Modal';
 import { AperturaCajaForm } from '../CajaBoleteria/components/AperturaCajaForm';
 import cajaNotaVentaService from '../../services/cajaNotaVenta.service';
 import { GuiaNotaVentaService as GuiaService } from '../../services/guiaNotaVenta.service';
+import { guardarContactosClientes } from '../../services/clienteDirectorio.service';
 import { api } from '../../config/axios';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
 import toast from 'react-hot-toast';
@@ -678,6 +679,48 @@ export const NuevaGuiaNotaVentaPage = () => {
     [detalles, descuentoTipo, tiposEnvio, cobrarIvaGuia]
   );
 
+  // El correo y el celular capturados en la guía deben quedar en el directorio
+  // de clientes; antes solo se guardaban en la guía y el cliente que volvía a
+  // comprar los tenía que dictar otra vez.
+  const guardarContactosDeLaGuia = () => {
+    const clientes = [
+      {
+        identificacion: remitente?.cedula,
+        tipo_identificacion: remitente?.tipo_identificacion,
+        nombre: remitente?.nombres,
+        direccion: remitente?.direccion,
+        telefono: remitente?.telefono,
+        email: remitente?.email,
+      },
+      {
+        identificacion: destinatario?.cedula,
+        tipo_identificacion: destinatario?.tipo_identificacion,
+        nombre: destinatario?.nombres,
+        direccion: destinatario?.direccion,
+        telefono: destinatario?.telefono,
+        email: destinatario?.email,
+      },
+    ];
+    if (facturarA === '3') {
+      clientes.push({
+        identificacion: otrosIdentidad,
+        nombre: otrosNombre,
+        direccion: otrosDireccion,
+        telefono: otrosTelefono,
+        email: otrosCorreo,
+      });
+    }
+
+    void guardarContactosClientes(clientes).then((guardado) => {
+      if (!guardado) {
+        toast(
+          'La guía se guardó, pero el directorio de clientes no guardó el correo/teléfono. Vuelva a intentarlo.',
+          { icon: '⚠️', duration: 7000 }
+        );
+      }
+    });
+  };
+
   // ── Handler Guardar ──────────────────────────────────
   const handleGuardarInterno = async () => {
     // ── Validaciones completas con errores en rojo ANTES de confirmación ──
@@ -758,6 +801,7 @@ export const NuevaGuiaNotaVentaPage = () => {
         };
         const editResult = await GuiaService.actualizarGuia(editParams);
         if (editResult && editResult.success) {
+          guardarContactosDeLaGuia();
           toast.success('Nota de venta actualizada correctamente');
           navigate('/notas-venta');
         } else {
@@ -942,6 +986,7 @@ export const NuevaGuiaNotaVentaPage = () => {
         }
         const idGuia = result.message || result.id_guia;
         toast.success(`Guía guardada exitosamente. N° ${idGuia || ''}`);
+        guardarContactosDeLaGuia();
         // Auto-imprimir / descargar PDF (como ExtJS: abrir PDF automáticamente)
         if (idGuia) {
           // Mostrar PDF usando el script PHP y enviar WhatsApp

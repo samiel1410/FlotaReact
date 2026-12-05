@@ -9,6 +9,7 @@ import Modal from '../../components/common/Modal';
 import { AperturaCajaForm } from '../CajaBoleteria/components/AperturaCajaForm';
 import cajaService from '../../services/caja.service';
 import { GuiaService } from '../../services/guia.service';
+import { guardarContactosClientes } from '../../services/clienteDirectorio.service';
 import { api } from '../../config/axios';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
 import toast from 'react-hot-toast';
@@ -679,6 +680,48 @@ export const NuevaGuiaPage = () => {
     [detalles, descuentoTipo, tiposEnvio, cobrarIvaGuia]
   );
 
+  // El correo y el celular capturados en la guía deben quedar en el directorio
+  // de clientes; antes solo se guardaban en la guía y el cliente que volvía a
+  // comprar los tenía que dictar otra vez.
+  const guardarContactosDeLaGuia = () => {
+    const clientes = [
+      {
+        identificacion: remitente?.cedula,
+        tipo_identificacion: remitente?.tipo_identificacion,
+        nombre: remitente?.nombres,
+        direccion: remitente?.direccion,
+        telefono: remitente?.telefono,
+        email: remitente?.email,
+      },
+      {
+        identificacion: destinatario?.cedula,
+        tipo_identificacion: destinatario?.tipo_identificacion,
+        nombre: destinatario?.nombres,
+        direccion: destinatario?.direccion,
+        telefono: destinatario?.telefono,
+        email: destinatario?.email,
+      },
+    ];
+    if (facturarA === '3') {
+      clientes.push({
+        identificacion: otrosIdentidad,
+        nombre: otrosNombre,
+        direccion: otrosDireccion,
+        telefono: otrosTelefono,
+        email: otrosCorreo,
+      });
+    }
+
+    void guardarContactosClientes(clientes).then((guardado) => {
+      if (!guardado) {
+        toast(
+          'La guía se guardó, pero el directorio de clientes no guardó el correo/teléfono. Vuelva a intentarlo.',
+          { icon: '⚠️', duration: 7000 }
+        );
+      }
+    });
+  };
+
   // ── Handler Guardar ──────────────────────────────────
   const handleGuardarInterno = async () => {
     // ── Validaciones completas con errores en rojo ANTES de confirmación ──
@@ -760,6 +803,7 @@ export const NuevaGuiaPage = () => {
         };
         const editResult = await GuiaService.actualizarGuia(editParams);
         if (editResult && editResult.success) {
+          guardarContactosDeLaGuia();
           toast.success('Guía actualizada correctamente');
           navigate('/guias');
         } else {
@@ -939,6 +983,7 @@ export const NuevaGuiaPage = () => {
         }
         const idGuia = result.message || result.id_guia;
         toast.success(`Guía guardada exitosamente. N° ${idGuia || ''}`);
+        guardarContactosDeLaGuia();
 
         // Capturar datos necesarios antes del reset del formulario
         const idUsuario = user?.id_usuario || 0;

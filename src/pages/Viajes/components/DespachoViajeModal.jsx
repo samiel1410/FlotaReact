@@ -1,15 +1,21 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { api } from '../../../config/axios';
 import ViajesService from '../../../services/viajes.service';
 import { buildPdfUrl } from '../../../utils/pdfUrlUtils';
 import { useAuth } from '../../../context/AuthContext';
 import { DatosPagoDespacho } from './despacho/DatosPagoDespacho';
+import { DespachoAjustesDespacho } from './despacho/DespachoAjustesDespacho';
 
 // Margen para centavos de redondeo (venta por cabecera vs. suma de detalles).
 // Debe coincidir con el que valida el backend en despacharViajesClases.
 const TOLERANCIA_ENTREGA = 0.05;
 const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
+
+const ajustesIniciales = () => ({
+  devolucion: { monto: '', motivo: '', autoriza: '' },
+  egresos: [],
+});
 
 export const DespachoViajeModal = ({ trip, onClose }) => {
   const { user } = useAuth();
@@ -38,6 +44,8 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
     aprobado: '',
   });
 
+  const [ajustes, setAjustes] = useState(ajustesIniciales);
+
   // Neto que debe entregar la oficina en este turno. Es el mínimo permitido:
   // el oficinista puede entregar más, pero nunca menos.
   const entregaEsperada = useMemo(() => {
@@ -50,16 +58,44 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
     return round2(Math.max(0, parseFloat(valor) || 0));
   }, [detalle]);
 
+  // Retención del turno: techo de la devolución autorizada.
+  const retencionDisponible = useMemo(() => {
+    const misValores = detalle?.valores?.sucursal_usuario || {};
+    const pendiente = detalle?.despacho_pendiente;
+    const valor = (pendiente?.hay_pendientes ? pendiente.retencion : null)
+      ?? misValores.retencion_aplicada
+      ?? detalle?.valores?.retencion
+      ?? 0;
+    return round2(Math.max(0, parseFloat(valor) || 0));
+  }, [detalle]);
+
+  const devolucionMonto = round2(Math.max(0, parseFloat(ajustes.devolucion.monto) || 0));
+  const totalEgresos = round2(
+    (ajustes.egresos || []).reduce((s, e) => s + (parseFloat(e?.monto) || 0), 0)
+  );
+  // Neto real que recibe el conductor: base + devolución autorizada - egresos.
+  const netoAjustado = round2(Math.max(0, entregaEsperada + devolucionMonto - totalEgresos));
+
   const montoEntrega = parseFloat(form.tarifa);
   const montoIngresado = Number.isFinite(montoEntrega) && montoEntrega >= 0;
   const idOperador = String(user?.id_usuario ?? user?.id ?? '');
-  const entregaIncompleta = Boolean(detalle) && montoIngresado && montoEntrega + TOLERANCIA_ENTREGA < entregaEsperada;
-  const entregaExtra = Boolean(detalle) && montoIngresado && montoEntrega - TOLERANCIA_ENTREGA > entregaEsperada;
+  const entregaIncompleta = Boolean(detalle) && montoIngresado && montoEntrega + TOLERANCIA_ENTREGA < netoAjustado;
+  const entregaExtra = Boolean(detalle) && montoIngresado && montoEntrega - TOLERANCIA_ENTREGA > netoAjustado;
   const autorizacionValida = Boolean(form.aprobado) && String(form.aprobado) !== idOperador;
   const faltaAutorizacion = entregaExtra && !autorizacionValida;
   const esTransferencia = form.metodo_pago === 'TRANSFERENCIA';
   const pagoCompleto = Boolean(form.metodo_pago)
     && (!esTransferencia || (String(form.numero_comprobante || '').trim() !== '' && Boolean(form.imagen_comprobante)));
+
+  // Al cambiar los ajustes, el monto a entregar se sincroniza con el neto.
+  // Si el oficinista edita el monto a mano, su valor se respeta.
+  const ultimoNetoAjustado = useRef(null);
+  useEffect(() => {
+    if (!detalle) return;
+    if (ultimoNetoAjustado.current === netoAjustado) return;
+    ultimoNetoAjustado.current = netoAjustado;
+    setForm((f) => ({ ...f, tarifa: netoAjustado.toFixed(2) }));
+  }, [netoAjustado, detalle]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -131,15 +167,52 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
       toast.error('Ingrese el dinero que entrega el oficinista');
       return;
     }
-    // Mismas reglas que valida el backend: nunca menos que el neto del turno
-    // y, si entrega más, autorización de otro usuario.
-    if (detalle && monto + TOLERANCIA_ENTREGA < entregaEsperada) {
-      toast.error(`No puede entregar menos de $${entregaEsperada.toFixed(2)} (neto del turno)`);
+    // Ajustes autorizados: devolución de retención (motivo + quién autoriza)
+    // y egresos pagados por la oficina.
+    if (devolucionMonto > retencionDisponible + 0.009) {
+      toast.error(`La devolución no puede superar la retención del turno ($${retencionDisponible.toFixed(2)})`);
       return;
     }
-    if (detalle && monto - TOLERANCIA_ENTREGA > entregaEsperada) {
+    if (devolucionMonto > 0) {
+      if (String(ajustes.devolucion.motivo || '').trim().length < 3) {
+        toast.error('Ingrese el motivo de la devolución de retención');
+        return;
+      }
+      if (!ajustes.devolucion.autoriza) {
+        toast.error('Seleccione quién autorizó la devolución de retención');
+        return;
+      }
+      if (String(ajustes.devolucion.autoriza) === idOperador) {
+        toast.error('La devolución debe ser autorizada por otro usuario');
+        return;
+      }
+    }
+    for (const egreso of ajustes.egresos) {
+      const montoEgreso = parseFloat(egreso.monto) || 0;
+      const motivoEgreso = String(egreso.motivo || '').trim();
+      if (montoEgreso <= 0 && !motivoEgreso) continue;
+      if (montoEgreso <= 0) {
+        toast.error('Ingrese el monto de cada egreso');
+        return;
+      }
+      if (motivoEgreso.length < 3) {
+        toast.error('Describa el motivo de cada egreso');
+        return;
+      }
+    }
+    if (entregaEsperada + devolucionMonto - totalEgresos < -0.05) {
+      toast.error('Los egresos superan el dinero disponible para entregar al conductor');
+      return;
+    }
+    // Mismas reglas que valida el backend: nunca menos que el neto del turno
+    // (con devoluciones y egresos) y, si entrega más, autorización de otro usuario.
+    if (detalle && monto + TOLERANCIA_ENTREGA < netoAjustado) {
+      toast.error(`No puede entregar menos de $${netoAjustado.toFixed(2)} (neto del turno con ajustes)`);
+      return;
+    }
+    if (detalle && monto - TOLERANCIA_ENTREGA > netoAjustado) {
       if (!form.aprobado) {
-        toast.error(`Para entregar más de $${entregaEsperada.toFixed(2)} seleccione quién autoriza`);
+        toast.error(`Para entregar más de $${netoAjustado.toFixed(2)} seleccione quién autoriza`);
         return;
       }
       if (String(form.aprobado) === idOperador) {
@@ -168,6 +241,17 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
         metodo_pago: form.metodo_pago,
         numero_comprobante: esTransferencia ? form.numero_comprobante.trim() : '',
         imagen_comprobante: esTransferencia ? form.imagen_comprobante : '',
+        devolucion: {
+          monto: devolucionMonto,
+          motivo: String(ajustes.devolucion.motivo || '').trim(),
+          id_usuario_autoriza: parseInt(ajustes.devolucion.autoriza, 10) || 0,
+        },
+        egresos: (ajustes.egresos || [])
+          .map((e) => ({
+            monto: round2(parseFloat(e.monto) || 0),
+            motivo: String(e.motivo || '').trim(),
+          }))
+          .filter((e) => e.monto > 0),
       });
       if (res.data?.success) {
         toast.success('Viaje despachado exitosamente');
@@ -299,7 +383,7 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
               const misValores = detalle.valores?.sucursal_usuario || {};
               const boletos = parseFloat(misValores.boletos ?? detalle.valores?.boletos ?? 0);
               const retencion = parseFloat(misValores.retencion_aplicada ?? misValores.retencion ?? detalle.valores?.retencion ?? 0);
-              const entrega = parseFloat(misValores.entrega ?? detalle.valores?.entrega ?? 0);
+              const entrega = netoAjustado;
               const pasajeros = detalle.despacho_pendiente?.pasajeros?.length
                 ?? misValores.cantidad_boletos
                 ?? detalle.cantidad_boletos
@@ -345,6 +429,23 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
               El monto no puede ser menor al neto del turno; si entrega más,
               otro usuario autoriza. */}
           <div className="rounded-xl border border-slate-200 p-3">
+            <div className="mb-3">
+              <DespachoAjustesDespacho
+                devolucion={ajustes.devolucion}
+                onDevolucionChange={(cambio) => setAjustes((a) => ({
+                  ...a,
+                  devolucion: { ...a.devolucion, ...cambio },
+                }))}
+                egresos={ajustes.egresos}
+                onEgresosChange={(egresos) => setAjustes((a) => ({ ...a, egresos }))}
+                usuarios={usuarios}
+                idOperador={idOperador}
+                retencion={retencionDisponible}
+                entregaBase={entregaEsperada}
+                netoAjustado={netoAjustado}
+                disabled={loading}
+              />
+            </div>
             <DatosPagoDespacho
               metodoPago={form.metodo_pago}
               onMetodoPagoChange={(valor) => setForm(f => ({ ...f, metodo_pago: valor }))}
@@ -355,14 +456,14 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
               imagenComprobante={form.imagen_comprobante}
               onImagenComprobanteChange={(dataUrl) => setForm(f => ({ ...f, imagen_comprobante: dataUrl }))}
               montoLabel="Dinero a entregar"
-              montoHint={`Neto del turno: $${entregaEsperada.toFixed(2)} · puede entregar igual o más, nunca menos`}
-              montoError={entregaIncompleta ? `No puede entregar menos de $${entregaEsperada.toFixed(2)}` : null}
+              montoHint={`Neto del turno con ajustes: $${netoAjustado.toFixed(2)} · puede entregar igual o más, nunca menos`}
+              montoError={entregaIncompleta ? `No puede entregar menos de $${netoAjustado.toFixed(2)}` : null}
               disabled={loading}
             />
             {entregaExtra && (
               <p className="mt-2 text-[10px] font-bold text-amber-700">
                 <i className="fas fa-shield-halved mr-1" />
-                Entrega extra de ${(montoEntrega - entregaEsperada).toFixed(2)}: requiere autorización
+                Entrega extra de ${(montoEntrega - netoAjustado).toFixed(2)}: requiere autorización
               </p>
             )}
           </div>
@@ -438,7 +539,7 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
             title={!form.metodo_pago
               ? 'Seleccione la forma de pago: efectivo o transferencia'
               : (entregaIncompleta
-                ? `No puede entregar menos de $${entregaEsperada.toFixed(2)}`
+                ? `No puede entregar menos de $${netoAjustado.toFixed(2)}`
                 : (faltaAutorizacion
                   ? 'Seleccione quién autoriza la entrega extra'
                   : (!pagoCompleto ? 'Complete el número y la foto del comprobante' : '')))}

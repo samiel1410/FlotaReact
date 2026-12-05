@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { promesaPagoService } from '../../../services/promesaPago.service';
+import { toLocalDate } from '../../../utils/dateUtils';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { PagoPromesaModal } from './PagoPromesaModal';
 import { DetallePromesaModal } from './DetallePromesaModal';
 import toast from 'react-hot-toast';
 
 const formatCurrency = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
-const hoyISO = () => new Date().toISOString().slice(0, 10);
+const hoyISO = () => toLocalDate();
 const formatoFecha = (f) => {
   if (!f) return '-';
   const solo = String(f).slice(0, 10);
@@ -30,14 +32,21 @@ export const PromesasPorCobrarPanel = ({ onResumenChange, onNuevaPromesa }) => {
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(false);
   const [texto, setTexto] = useState('');
+  const textoDebounced = useDebouncedValue(texto, 350);
   const [incluirTodas, setIncluirTodas] = useState(false);
   const [cuotaPago, setCuotaPago] = useState(null);
   const [verPromesa, setVerPromesa] = useState(null);
+  const requestRef = useRef(0);
 
   const cargar = useCallback(async () => {
+    const token = ++requestRef.current;
     setLoading(true);
     try {
-      const res = await promesaPagoService.porCobrar({ incluir_todas: incluirTodas ? 1 : 0 });
+      const res = await promesaPagoService.porCobrar({
+        incluir_todas: incluirTodas ? 1 : 0,
+        texto: textoDebounced.trim(),
+      });
+      if (token !== requestRef.current) return;
       if (res.success) {
         setFilas(res.data || []);
         setResumen(res.resumen || { vencidas: 0, hoy: 0, proximas: 0, total_cobrar: 0, cantidad: 0 });
@@ -47,23 +56,15 @@ export const PromesasPorCobrarPanel = ({ onResumenChange, onNuevaPromesa }) => {
         toast.error(res.message || 'Error al cargar promesas por cobrar');
       }
     } finally {
-      setLoading(false);
+      if (token === requestRef.current) setLoading(false);
     }
-  }, [incluirTodas, onResumenChange]);
+  }, [incluirTodas, textoDebounced, onResumenChange]);
 
   useEffect(() => { cargar(); }, [cargar]);
 
-  const filtradas = useMemo(() => {
-    const t = texto.trim().toLowerCase();
-    if (!t) return filas;
-    return filas.filter((f) => (
-      String(f.disco_buses || '').toLowerCase().includes(t)
-      || String(f.placa_buses || '').toLowerCase().includes(t)
-      || String(f.socio_nombre || '').toLowerCase().includes(t)
-      || String(f.per_cedula_personal || '').toLowerCase().includes(t)
-      || String(f.concepto || '').toLowerCase().includes(t)
-    ));
-  }, [filas, texto]);
+  // El backend ya filtra por texto; se conserva la lista tal cual para no
+  // duplicar la búsqueda en memoria.
+  const filtradas = filas;
 
   return (
     <div className="space-y-4">
@@ -162,7 +163,7 @@ export const PromesasPorCobrarPanel = ({ onResumenChange, onNuevaPromesa }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {loading ? (
+              {loading && filas.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-14 text-center text-slate-400">
                     <i className="fas fa-circle-notch fa-spin text-2xl text-emerald-500" />

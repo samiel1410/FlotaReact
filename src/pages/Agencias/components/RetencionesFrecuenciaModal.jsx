@@ -52,6 +52,11 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
   const [busqueda, setBusqueda] = useState('');
   const [expandidas, setExpandidas] = useState(() => new Set());
 
+  // Configuración general de la agencia: aplica a todas las rutas/horarios
+  // que no tengan una excepción más específica.
+  const [modoGeneral, setModoGeneral] = useState(MODOS.NORMAL);
+  const [configuradaGeneral, setConfiguradaGeneral] = useState(false);
+
   // Claves: `${id_ruta}:${hora}`. La hora vacía representa "toda la ruta".
   // Solo guarda overrides explícitos (lo que difiere del modo normal o del
   // modo general de la ruta).
@@ -75,6 +80,8 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
         const data = res.data.data || {};
         setHabilitado(Boolean(res.data.habilitado));
         setAgencia(data);
+        setModoGeneral(data.modo_general || MODOS.NORMAL);
+        setConfiguradaGeneral(Boolean(data.configurada_general));
 
         const nuevos = new Map();
         const abrir = new Set();
@@ -157,7 +164,7 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
     });
   };
 
-  const totalOverrides = configs.size;
+  const totalOverrides = configs.size + (modoGeneral !== MODOS.NORMAL ? 1 : 0);
 
   const guardar = async () => {
     if (!habilitado) {
@@ -179,6 +186,7 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
     try {
       const res = await api.post('/sucursal/retencionesFrecuencia', {
         id_sucursal: agencia?.id_sucursal || initialData?.id_sucursal,
+        modo_general: modoGeneral,
         items,
       });
       if (res.data?.success) {
@@ -209,7 +217,7 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
             </p>
           </div>
           <div className="rounded-xl border border-indigo-200 bg-white px-3 py-2 text-right">
-            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Excepciones configuradas</p>
+            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Configuraciones activas</p>
             <p className="text-xl font-black text-indigo-700">{totalOverrides}</p>
           </div>
         </div>
@@ -225,13 +233,58 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
           </div>
           <div className="rounded-lg bg-white/80 px-2.5 py-2 border border-slate-200">
             <span className={`mr-1 inline-block rounded border px-1.5 py-0.5 text-[9px] font-black ${colorModo(MODOS.SIN_RETENCION)}`}>Sin retención</span>
-            No retiene el % de comisión. Deudas, multas y cobros fijos siguen aplicando.
+            No retiene el % de comisión. Las multas y costos directos siguen aplicando; las cuotas fijas y deudas dependen del sobrante.
           </div>
           <div className="rounded-lg bg-white/80 px-2.5 py-2 border border-rose-200">
             <span className={`mr-1 inline-block rounded border px-1.5 py-0.5 text-[9px] font-black ${colorModo(MODOS.SIN_RETENCION_TOTAL)}`}>Entrega completa</span>
             No retiene nada: ni %, ni cuotas fijas, ni deudas. El despacho se entrega completo.
           </div>
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-[240px] flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                Configuración general del % de comisión
+              </p>
+              {configuradaGeneral && (
+                <span className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-black text-emerald-700">
+                  Configurada
+                </span>
+              )}
+            </div>
+            <h4 className="text-sm font-black text-slate-800">Todas las rutas y frecuencias</h4>
+            <p className="mt-1 max-w-xl text-[11px] font-semibold leading-snug text-slate-500">
+              Aplica al porcentaje de comisión de cualquier salida de esta agencia. Configúralo
+              una sola vez para que todos los viajes del día retengan igual, sin repetirlo ruta por ruta.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className={`hidden rounded-md border px-1.5 py-0.5 text-[9px] font-black sm:inline-block ${colorModo(modoGeneral)}`}>
+              {etiquetaModo(modoGeneral)}
+            </span>
+            <select
+              value={modoGeneral}
+              disabled={!habilitado}
+              onChange={(e) => setModoGeneral(e.target.value)}
+              className={`${selectorClass} min-w-[220px]`}
+              title="Modo general para todas las rutas y frecuencias de esta agencia"
+            >
+              {OPCIONES_MODO.map((op) => (
+                <option key={op.value} value={op.value}>{op.label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <p className="mt-2 text-[10px] font-bold text-indigo-600">
+          Las excepciones por ruta u horario de abajo tienen prioridad sobre esta configuración general.
+        </p>
+        <p className="mt-1 text-[10px] font-semibold text-slate-400">
+          Las cuotas fijas (accidentes, consorcio, unión) se configuran aparte en{' '}
+          <strong className="text-slate-600">Tipos de Cobro → ¿En qué oficinas se retiene esta cuota?</strong>
+        </p>
       </div>
 
       {!loading && !habilitado && (
@@ -376,7 +429,7 @@ export const RetencionesFrecuenciaModal = ({ initialData, onClose, onCancel }) =
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
         <p className="max-w-md text-[10px] font-semibold text-slate-400">
-          Lo específico de un horario manda sobre "toda la ruta". Solo se guardan las excepciones; los valores heredados usan el modo general.
+          La configuración general aplica a todas las rutas. Lo específico de una ruta manda sobre la general y lo de un horario manda sobre la ruta. Solo se guardan las excepciones.
         </p>
         <div className="flex items-center gap-2">
           <button

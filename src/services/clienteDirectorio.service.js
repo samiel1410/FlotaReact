@@ -140,3 +140,124 @@ export const buscarClientePorIdentificacion = async (identificacion) => {
     data: [{ ...central, email_cliente: email, telefono_cliente: telefono }, ...filas.slice(1)],
   };
 };
+
+// ─── Guardado del contacto capturado al emitir una guía o un boleto ─────────
+
+// Identificaciones del cliente genérico: su contacto es compartido y no debe
+// recibir el correo/celular de un cliente real.
+const IDENTIFICACIONES_GENERICAS = new Set(['9999999999', '9999999999999']);
+
+const esClienteGenerico = (identificacion, nombre) => {
+  const documento = String(identificacion ?? '').replace(/\D/g, '');
+  return IDENTIFICACIONES_GENERICAS.has(documento)
+    || String(nombre ?? '').trim().toUpperCase() === 'CONSUMIDOR FINAL';
+};
+
+/**
+ * Guarda en el directorio de clientes el correo/celular que el oficinista
+ * capturó al emitir una guía o un boleto. Antes esos datos quedaban solo en el
+ * documento y el cliente que volvía a comprar los tenía que dictar otra vez.
+ *
+ * Nunca borra un dato existente: solo completa o reemplaza con valores no
+ * vacíos. Se escribe en el directorio central (el que consultan guías y
+ * boletería) y en la base del tenant (listado Clientes).
+ */
+export const guardarContactoCliente = async (cliente = {}) => {
+  const identificacion = String(
+    cliente.identificacion || cliente.identificacion_cliente || ''
+  ).trim().toUpperCase();
+  const nombre = String(cliente.nombre || cliente.nombre_cliente || '').trim();
+  if (!identificacion || esClienteGenerico(identificacion, nombre)) {
+    return { success: true, omitido: true };
+  }
+
+  const email = normalizarCorreo(cliente.email || cliente.correo_cliente || cliente.email_cliente);
+  const telefono = normalizarTelefono(cliente.telefono || cliente.telefono_cliente);
+  if (!email && !telefono) {
+    return { success: true, omitido: true };
+  }
+
+  let central = null;
+  try {
+    const { data } = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
+      params: { identificacion_busqueda: identificacion },
+    });
+    central = filasDe(data?.data)[0] || null;
+  } catch (error) {
+    console.warn('[clientes] No se pudo consultar el cliente antes de guardar el contacto:', error?.message);
+  }
+
+  const registro = {
+    id_cliente: central?.id_cliente ?? null,
+    identificacion_cliente: identificacion,
+    tipo_identificacion_cliente: tipoIdentificacionACodigo(
+      central?.tipo_identificacion_cliente || cliente.tipo_identificacion
+    ) || inferirTipoIdentificacion(identificacion),
+    nombre_cliente: nombre || central?.nombre_cliente || '',
+    direccion_cliente: String(cliente.direccion || cliente.direccion_cliente || '').trim()
+      || central?.direccion_cliente || '',
+    correo_cliente: email || normalizarCorreo(central?.email_cliente),
+    telefono_cliente: telefono || normalizarTelefono(central?.telefono_cliente),
+    fecha_nacimiento: central?.fecha_nacimiento || null,
+  };
+
+  const resultado = { success: true, central: true, local: true };
+
+  const centralCambia = !central
+    || registro.correo_cliente !== normalizarCorreo(central.email_cliente)
+    || registro.telefono_cliente !== normalizarTelefono(central.telefono_cliente)
+    || (!String(central.nombre_cliente || '').trim() && Boolean(registro.nombre_cliente))
+    || (!String(central.direccion_cliente || '').trim() && Boolean(registro.direccion_cliente));
+
+  if (centralCambia) {
+    try {
+      const { data } = await clienteApi.post('/cliente/ingresarActualizarCliente', registro);
+      if (data?.success === false) {
+        resultado.success = false;
+        resultado.central = false;
+      }
+    } catch (error) {
+      console.warn('[clientes] El directorio central no guardó el contacto:', error?.message);
+      resultado.success = false;
+      resultado.central = false;
+    }
+  }
+
+  try {
+    // Sin id_cliente: el id del directorio central no es el de la base del
+    // tenant; el backend local resuelve el cliente por identificación.
+    const { data } = await api.post('/cliente/ingresarActualizarCliente', {
+      identificacion_cliente: registro.identificacion_cliente,
+      tipo_identificacion_cliente: registro.tipo_identificacion_cliente,
+      nombre_cliente: registro.nombre_cliente,
+      direccion_cliente: registro.direccion_cliente,
+      correo_cliente: registro.correo_cliente,
+      telefono_cliente: registro.telefono_cliente,
+      fecha_nacimiento: registro.fecha_nacimiento,
+    });
+    if (data?.success === false) resultado.local = false;
+  } catch (error) {
+    console.warn('[clientes] La base del tenant no guardó el contacto:', error?.message);
+    resultado.local = false;
+  }
+
+  return resultado;
+};
+
+/**
+ * Guarda el contacto de varios clientes de un documento (remitente,
+ * destinatario, "Otros"). Devuelve false si al menos uno no se pudo guardar.
+ */
+export const guardarContactosClientes = async (clientes = []) => {
+  const lista = clientes.filter(
+    (cliente) => cliente && (cliente.identificacion || cliente.identificacion_cliente)
+  );
+  if (lista.length === 0) return true;
+
+  const resultados = await Promise.allSettled(
+    lista.map((cliente) => guardarContactoCliente(cliente))
+  );
+  return resultados.every(
+    (resultado) => resultado.status === 'fulfilled' && resultado.value?.success !== false
+  );
+};

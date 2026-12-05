@@ -46,7 +46,12 @@ class CobrosService {
   async generarCuotaMensual(data) {
     try {
       const res = await api.post('/deuda/generarCuotaMensual', data);
-      return { success: res.data?.success, data: res.data?.data, message: res.data?.message };
+      return {
+        success: res.data?.success,
+        data: res.data?.data,
+        message: res.data?.message,
+        ya_existia: res.data?.ya_existia === true
+      };
     } catch (error) {
       return { success: false, message: error.response?.data?.error || 'Error al generar cuota' };
     }
@@ -61,12 +66,30 @@ class CobrosService {
     }
   }
 
+  async estadoCuotaAdmin(params = {}) {
+    try {
+      const res = await api.get('/deuda/cuotaAdminEstado', { params });
+      return { success: res.data?.success, data: res.data?.data || [], resumen: res.data?.resumen || null };
+    } catch (error) {
+      return { success: false, data: [], resumen: null, message: error.response?.data?.error || 'Error al consultar el estado de las cuotas' };
+    }
+  }
+
   async anularDeuda(data) {
     try {
       const res = await api.post('/deuda/anular', data);
       return { success: res.data?.success, message: res.data?.message };
     } catch (error) {
       return { success: false, message: error.response?.data?.error || 'Error al anular' };
+    }
+  }
+
+  async eliminarCargo(data) {
+    try {
+      const res = await api.post('/deuda/eliminar', data);
+      return { success: res.data?.success, message: res.data?.message, data: res.data?.data };
+    } catch (error) {
+      return { success: false, message: error.response?.data?.error || 'Error al eliminar el cargo' };
     }
   }
 

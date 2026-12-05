@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { clienteApi } from '../../../config/axios';
+import { guardarContactoCliente } from '../../../services/clienteDirectorio.service';
 import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
 import {
   inferirTipoIdentificacionCliente,
@@ -163,6 +164,16 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
       const response = await clienteApi.post('/cliente/ingresarActualizarCliente', body);
       const data = response.data;
       if (data.success) {
+        // El directorio central ya quedó con los datos; este paso espeja el
+        // contacto en la base del tenant (listado Clientes).
+        void guardarContactoCliente({
+          identificacion,
+          tipo_identificacion: tipoIdentificacionCodigo,
+          nombre: nombres,
+          direccion,
+          telefono: celular,
+          email: correo,
+        });
         // tipo 3 = cliente ya existía, buscar su ID
         if (data.tipo === 3) {
           const searchRes = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {

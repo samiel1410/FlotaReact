@@ -61,9 +61,15 @@ const ClienteForm = ({ initialData, onSubmit, onCancel }) => {
       if (fotoBase64) payload.foto_cliente = fotoBase64;
 
       const res = await api.post('/cliente/ingresarActualizarCliente', payload);
-      // tipo 3 = el cliente ya existía y no se modificó
-      if (res.data?.success && res.data?.tipo !== 3) {
-        toast.success(isEditing ? 'Cliente actualizado' : 'Cliente creado');
+      // tipo 3 = el cliente ya existía por su identificación. El backend ahora
+      // igual guarda el correo/teléfono que se envió (actualizado: true).
+      const yaExistia = res.data?.success && res.data?.tipo === 3;
+      if (res.data?.success) {
+        if (yaExistia && !res.data?.actualizado && !isEditing) {
+          toast('El cliente ya estaba registrado con esos datos.', { icon: 'ℹ️' });
+        } else {
+          toast.success(isEditing || yaExistia ? 'Cliente actualizado' : 'Cliente creado');
+        }
         onSubmit(data);
 
         // Las guías buscan en el directorio central (clientesfp), no en la
@@ -96,8 +102,8 @@ const ClienteForm = ({ initialData, onSubmit, onCancel }) => {
             id_cliente: centralActual?.id_cliente ?? null,
             identificacion_cliente: data.identificacion_cliente,
             tipo_identificacion_cliente: payload.tipo_identificacion_cliente,
-            nombre_cliente: data.nombre_cliente,
-            direccion_cliente: data.direccion_cliente,
+            nombre_cliente: data.nombre_cliente || centralActual?.nombre_cliente || '',
+            direccion_cliente: data.direccion_cliente || centralActual?.direccion_cliente || '',
             correo_cliente: correo,
             telefono_cliente: telefono,
             fecha_nacimiento: null,
@@ -109,8 +115,6 @@ const ClienteForm = ({ initialData, onSubmit, onCancel }) => {
             duration: 5000
           });
         }
-      } else if (res.data?.success && res.data?.tipo === 3 && isEditing) {
-        toast.error('No se actualizó el cliente: no se envió su identificador.');
       } else {
         toast.error(res.data?.mensaje || 'Error al guardar');
       }

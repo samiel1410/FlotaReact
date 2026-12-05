@@ -4,6 +4,7 @@ import { dialog } from '../../components/common/dialog/dialog';
 import Modal from '../../components/common/Modal';
 import { PagoDeudaModal } from '../../components/common/PagoDeudaModal';
 import { DateRangePicker } from '../../components/common/DateRangePicker';
+import { useAuth } from '../../hooks/useAuth';
 
 const formatCurrency = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
 const formatFecha = (f) => {
@@ -123,7 +124,120 @@ const AnularCobroModal = ({ cobro, onClose, onSuccess }) => {
   );
 };
 
-const VerDetalleCobroModal = ({ detalle, onClose }) => {
+const EliminarCargoModal = ({ cobro, onClose, onSuccess }) => {
+  const [motivo, setMotivo] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleConfirmar = async (e) => {
+    e?.preventDefault();
+    if (motivo.trim().length < 5) {
+      setError('Ingrese un motivo de al menos 5 caracteres');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const res = await api.post('/deuda/eliminar', {
+        id_deuda: cobro?.id_deuda || cobro?.id,
+        fuente: cobro?.fuente || 'deuda',
+        motivo: motivo.trim(),
+      });
+
+      if (res.data?.success) {
+        dialog.fire({
+          icon: 'success',
+          title: 'Cargo eliminado',
+          text: res.data.message || 'El cargo se eliminó correctamente',
+          timer: 2800,
+          showConfirmButton: false
+        });
+        onSuccess();
+      } else {
+        setError(res.data?.error || 'No se pudo eliminar el cargo');
+      }
+    } catch (err) {
+      console.error('Error eliminando cargo:', err);
+      setError(err.response?.data?.error || err.message || 'Error al eliminar el cargo');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Modal isOpen={true} onClose={onClose} title="Eliminar Cobro de la Cartera" width="max-w-md">
+      <form onSubmit={handleConfirmar} className="space-y-4">
+        <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-900 space-y-1.5">
+          <div className="flex items-center gap-2 font-bold text-rose-800">
+            <i className="fas fa-trash-alt text-rose-600 text-sm"></i>
+            <span>Acción exclusiva del Super Administrador</span>
+          </div>
+          <p className="text-slate-700">
+            Se eliminará el cargo <strong className="font-mono text-slate-900">#{cobro?.id_deuda || cobro?.id}</strong>{' '}
+            ({cobro?.concepto || cobro?.tipo_nombre}) por <strong className="font-mono text-rose-700">{formatCurrency(cobro?.valor_original)}</strong>.
+          </p>
+          <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-rose-900/90">
+            <li>Se quitarán sus retenciones de <strong>todos los despachos</strong> y se recalculará lo retenido.</li>
+            <li>Se anularán las promesas de pago ligadas al cargo.</li>
+            <li>No volverá a generarse en el despacho del periodo.</li>
+          </ul>
+        </div>
+
+        {error && (
+          <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs flex items-center gap-2">
+            <i className="fas fa-times-circle shrink-0"></i>
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div>
+          <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+            Motivo de eliminación <span className="text-rose-500">*</span>
+          </label>
+          <textarea
+            required
+            rows={3}
+            placeholder="Ej: Cobro devuelto por el banco / no se realizó el cobro..."
+            className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs text-slate-800 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all placeholder:text-slate-400"
+            value={motivo}
+            onChange={(e) => {
+              setMotivo(e.target.value);
+              if (error) setError('');
+            }}
+          />
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="px-4 py-2 text-xs font-bold text-slate-600 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            disabled={loading || motivo.trim().length < 5}
+            className="px-4 py-2 text-xs bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl disabled:opacity-50 flex items-center gap-1.5 transition-all shadow-sm active:scale-95"
+          >
+            {loading ? (
+              <>
+                <i className="fas fa-spinner fa-spin"></i> Eliminando...
+              </>
+            ) : (
+              <>
+                <i className="fas fa-trash-alt"></i> Sí, Eliminar
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+const VerDetalleCobroModal = ({ detalle, onClose, esSuperAdmin, onEliminar }) => {
   if (!detalle) return null;
 
   return (
@@ -260,7 +374,20 @@ const VerDetalleCobroModal = ({ detalle, onClose }) => {
         </div>
 
         {/* Botón Cerrar */}
-        <div className="flex justify-end pt-2">
+        <div className="flex items-center justify-between gap-2 pt-2">
+          <div>
+            {esSuperAdmin && detalle.estado !== 'anulado' && (
+              <button
+                type="button"
+                onClick={() => onEliminar?.(detalle)}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-all shadow-sm flex items-center gap-1.5 active:scale-95"
+                title="Eliminar definitivamente el cargo y sus retenciones en despachos (Super Administrador)"
+              >
+                <i className="fas fa-trash-alt"></i>
+                Eliminar cobro
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -295,12 +422,16 @@ const getColorForTipo = (prioridad, index) => {
 };
 
 export const CarteraSocioPage = () => {
+  const { user } = useAuth();
+  const esSuperAdmin = parseInt(user?.rol_usuario ?? user?.rol ?? 0, 10) === 5;
+
   const [busqueda, setBusqueda] = useState('');
   const [tipoBusqueda, setTipoBusqueda] = useState('cedula');
   const [loading, setLoading] = useState(false);
   const [cartera, setCartera] = useState(null);
   const [pagarDeuda, setPagarDeuda] = useState(null);
   const [anularCobro, setAnularCobro] = useState(null);
+  const [eliminarCargo, setEliminarCargo] = useState(null);
   const [detalleCobro, setDetalleCobro] = useState(null);
   const [loadingDetalle, setLoadingDetalle] = useState(false);
 
@@ -495,7 +626,24 @@ export const CarteraSocioPage = () => {
       {detalleCobro && (
         <VerDetalleCobroModal
           detalle={detalleCobro}
+          esSuperAdmin={esSuperAdmin}
           onClose={() => setDetalleCobro(null)}
+          onEliminar={(detalle) => {
+            setDetalleCobro(null);
+            setEliminarCargo(detalle);
+          }}
+        />
+      )}
+
+      {eliminarCargo && (
+        <EliminarCargoModal
+          cobro={eliminarCargo}
+          onClose={() => setEliminarCargo(null)}
+          onSuccess={() => {
+            setEliminarCargo(null);
+            setDetalleCobro(null);
+            cargarCartera();
+          }}
         />
       )}
 
@@ -853,6 +1001,17 @@ export const CarteraSocioPage = () => {
                               >
                                 <i className="fas fa-ban text-xs"></i>
                                 <span>Anular</span>
+                              </button>
+                            )}
+
+                            {/* Eliminar definitivamente: solo Super Administrador */}
+                            {esSuperAdmin && d.estado !== 'anulado' && (
+                              <button
+                                onClick={() => setEliminarCargo(d)}
+                                className="w-7 h-7 bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 rounded-lg text-xs font-bold transition-all shadow-2xs flex items-center justify-center active:scale-95"
+                                title="Eliminar definitivamente el cargo y sus retenciones en despachos (Super Administrador)"
+                              >
+                                <i className="fas fa-trash-alt text-[11px]"></i>
                               </button>
                             )}
                           </div>

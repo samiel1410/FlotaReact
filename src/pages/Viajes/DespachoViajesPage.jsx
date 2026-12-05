@@ -22,6 +22,13 @@ const formatDateStr = (date) => {
   return `${y}-${m}-${d}`;
 };
 
+const round2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
+
+const ajustesIniciales = () => ({
+  devolucion: { monto: '', motivo: '', autoriza: '' },
+  egresos: [],
+});
+
 /**
  * DespachoViajesPage — Panel operativo modular de despacho de viajes con SRI y liquidación financiera.
  */
@@ -48,6 +55,7 @@ export const DespachoViajesPage = () => {
   // Combos
   const [buses, setBuses] = useState([]);
   const [personal, setPersonal] = useState([]);
+  const [usuarios, setUsuarios] = useState([]);
 
   // Modales
   const [showUnidadModal, setShowUnidadModal] = useState(false);
@@ -62,6 +70,9 @@ export const DespachoViajesPage = () => {
     numeroComprobante: '',
     imagenComprobante: '',
   });
+  // Ajustes del despacho: devolución de retención autorizada y egresos de la
+  // oficina (taxi, etc.). Se reinician al cambiar de viaje y tras despachar.
+  const [ajustesDespacho, setAjustesDespacho] = useState(ajustesIniciales);
 
   // Ref para evitar doble fetch de combos
   const fetchRef = useRef(false);
@@ -98,12 +109,14 @@ export const DespachoViajesPage = () => {
     if (fetchRef.current) return;
     fetchRef.current = true;
     const loadCombos = async () => {
-      const [bRes, pRes] = await Promise.all([
+      const [bRes, pRes, uRes] = await Promise.all([
         ViajesService.getBuses(),
         ViajesService.getPersonal({ limit: 9999 }),
+        ViajesService.getUsuarios(),
       ]);
       if (bRes.success) setBuses(bRes.data || []);
       if (pRes.success) setPersonal(pRes.data || []);
+      if (uRes.success) setUsuarios(uRes.data || []);
     };
     loadCombos();
   }, []);
@@ -157,6 +170,7 @@ export const DespachoViajesPage = () => {
     setSelectedTrip(trip);
     setDetailLoading(true);
     setDetailData(null);
+    setAjustesDespacho(ajustesIniciales());
     try {
       const id = trip.id_viajes || trip.id_viaje;
       const userSucursalId = user?.id_fksucursal_usuario || user?.sucursal_usuario || user?.id_sucursal || user?.id_fksucursal;
@@ -201,6 +215,93 @@ export const DespachoViajesPage = () => {
     }
   };
 
+  // ── Neto del turno y ajustes ─────────────────────────────────
+  // Base = lo que la oficina debe entregar según el motor de retenciones.
+  const netoBase = useMemo(() => {
+    const pendiente = detailData?.despacho_pendiente;
+    const valor = (pendiente?.hay_pendientes ? pendiente.entrega : null)
+      ?? detailData?.valores?.sucursal_usuario?.entrega
+      ?? detailData?.valores?.entrega
+      ?? 0;
+    return round2(Math.max(0, parseFloat(valor) || 0));
+  }, [detailData]);
+
+  const retencionBase = useMemo(() => {
+    const pendiente = detailData?.despacho_pendiente;
+    const valor = (pendiente?.hay_pendientes ? pendiente.retencion : null)
+      ?? detailData?.valores?.sucursal_usuario?.retencion_aplicada
+      ?? detailData?.valores?.retencion
+      ?? 0;
+    return round2(Math.max(0, parseFloat(valor) || 0));
+  }, [detailData]);
+
+  const netoAjustado = useMemo(() => {
+    const devolucion = parseFloat(ajustesDespacho.devolucion.monto) || 0;
+    const totalEgresos = ajustesDespacho.egresos.reduce(
+      (s, e) => s + (parseFloat(e.monto) || 0),
+      0
+    );
+    return round2(Math.max(0, netoBase + devolucion - totalEgresos));
+  }, [netoBase, ajustesDespacho]);
+
+  // Cuando cambian los ajustes, el monto a entregar se sincroniza con el neto
+  // resultante. Si el oficinista edita el monto a mano (sin tocar ajustes),
+  // su valor se respeta.
+  const ultimoNetoAjustado = useRef(null);
+  useEffect(() => {
+    if (!detailData) return;
+    if (ultimoNetoAjustado.current === netoAjustado) return;
+    ultimoNetoAjustado.current = netoAjustado;
+    setPagoDespacho((p) => ({ ...p, monto: netoAjustado.toFixed(2) }));
+  }, [netoAjustado, detailData]);
+
+  const idOperadorDespacho = String(user?.id_usuario ?? user?.id ?? '');
+
+  const ajustesValidos = () => {
+    const devolucion = ajustesDespacho.devolucion;
+    const montoDevolucion = round2(parseFloat(devolucion.monto) || 0);
+    if (montoDevolucion > 0) {
+      if (montoDevolucion > retencionBase + 0.009) {
+        toast.error(`La devolución no puede superar la retención del turno ($${retencionBase.toFixed(2)}).`);
+        return false;
+      }
+      if (String(devolucion.motivo || '').trim().length < 3) {
+        toast.error('Ingrese el motivo de la devolución de retención.');
+        return false;
+      }
+      if (!devolucion.autoriza) {
+        toast.error('Seleccione quién autorizó la devolución de retención.');
+        return false;
+      }
+      if (String(devolucion.autoriza) === idOperadorDespacho) {
+        toast.error('La devolución debe ser autorizada por otro usuario.');
+        return false;
+      }
+    }
+    for (const egreso of ajustesDespacho.egresos) {
+      const montoEgreso = parseFloat(egreso.monto) || 0;
+      const motivo = String(egreso.motivo || '').trim();
+      if (montoEgreso <= 0 && !motivo) continue;
+      if (montoEgreso <= 0) {
+        toast.error('Ingrese el monto de cada egreso.');
+        return false;
+      }
+      if (motivo.length < 3) {
+        toast.error('Describa el motivo de cada egreso.');
+        return false;
+      }
+    }
+    const totalEgresos = ajustesDespacho.egresos.reduce(
+      (s, e) => s + (parseFloat(e.monto) || 0),
+      0
+    );
+    if (netoBase + montoDevolucion - totalEgresos < -0.05) {
+      toast.error('Los egresos superan el dinero disponible para entregar al conductor.');
+      return false;
+    }
+    return true;
+  };
+
   // ── Despachar viaje ──────────────────────────────────────────
   // El pago se elige en el propio panel (efectivo o transferencia con número
   // y foto del comprobante). Al pulsar DESPACHAR se valida y se registra.
@@ -235,6 +336,21 @@ export const DespachoViajesPage = () => {
       toast.error('Ingrese el monto que entrega la oficina.');
       return;
     }
+    if (!ajustesValidos()) return;
+
+    const devolucionMonto = round2(parseFloat(ajustesDespacho.devolucion.monto) || 0);
+    const totalEgresos = round2(ajustesDespacho.egresos.reduce(
+      (s, e) => s + (parseFloat(e.monto) || 0),
+      0
+    ));
+    const nombreAutoriza = usuarios.find(
+      (u) => String(u.id_usuario) === String(ajustesDespacho.devolucion.autoriza)
+    )?.nombre_usuario || '';
+    const detalleAjustes =
+      (devolucionMonto > 0
+        ? `<br>Devolución retención: <b>$${devolucionMonto.toFixed(2)}</b>${nombreAutoriza ? ` (autoriza: ${nombreAutoriza})` : ''}`
+        : '') +
+      (totalEgresos > 0 ? `<br>Egresos: <b>$${totalEgresos.toFixed(2)}</b>` : '');
 
     const confirmacion = await Swal.fire({
       title: '¿Confirmar despacho de viaje?',
@@ -242,7 +358,8 @@ export const DespachoViajesPage = () => {
         `Viaje <b>N° ${selectedTrip?.id_viajes || selectedTrip?.id_viaje}</b> · ` +
         `Pago: <b>${esTransferencia ? 'TRANSFERENCIA' : 'EFECTIVO'}</b><br>` +
         `Monto entregado: <b>$${monto.toFixed(2)}</b>` +
-        (esTransferencia ? `<br>Comprobante: <b>${String(pagoDespacho.numeroComprobante).trim()}</b>` : ''),
+        (esTransferencia ? `<br>Comprobante: <b>${String(pagoDespacho.numeroComprobante).trim()}</b>` : '') +
+        detalleAjustes,
       icon: 'question',
       showCancelButton: true,
       confirmButtonColor: '#059669',
@@ -273,10 +390,23 @@ export const DespachoViajesPage = () => {
         metodo_pago: datosPago.metodoPago,
         numero_comprobante: datosPago.numeroComprobante,
         imagen_comprobante: datosPago.imagenComprobante,
+        devolucion: {
+          monto: round2(parseFloat(ajustesDespacho.devolucion.monto) || 0),
+          motivo: String(ajustesDespacho.devolucion.motivo || '').trim(),
+          id_usuario_autoriza: parseInt(ajustesDespacho.devolucion.autoriza, 10) || 0,
+        },
+        egresos: ajustesDespacho.egresos
+          .map((e) => ({
+            monto: round2(parseFloat(e.monto) || 0),
+            motivo: String(e.motivo || '').trim(),
+          }))
+          .filter((e) => e.monto > 0),
       };
       const res = await ViajesService.dispatchTrip(payload);
       if (res.success) {
         setPagoDespacho({ metodoPago: '', monto: '', numeroComprobante: '', imagenComprobante: '' });
+        setAjustesDespacho(ajustesIniciales());
+        ultimoNetoAjustado.current = null;
         const boletos = res.data?.boletos || [];
         if (boletos.length > 0) {
           await autorizarBoletos(boletos);
@@ -540,7 +670,7 @@ export const DespachoViajesPage = () => {
         id_auxiliar: detailData?.auxiliar?.id || null,
       });
       if (res.success) {
-        toast.success('Unidad actualizada correctamente');
+        toast.success(res.message || 'Unidad actualizada correctamente');
         setShowUnidadModal(false);
         handleSelectTrip(selectedTrip);
       } else {
@@ -568,7 +698,7 @@ export const DespachoViajesPage = () => {
         id_auxiliar: idAuxiliar || null,
       });
       if (res.success) {
-        toast.success('Tripulación actualizada correctamente');
+        toast.success(res.message || 'Tripulación actualizada correctamente');
         setShowConductorModal(false);
         handleSelectTrip(selectedTrip);
       } else {
@@ -733,6 +863,17 @@ export const DespachoViajesPage = () => {
           onNoCumple={handleNoCumple}
           pagoDespacho={pagoDespacho}
           onPagoChange={(cambio) => setPagoDespacho((p) => ({ ...p, ...cambio }))}
+          usuarios={usuarios}
+          ajustesDespacho={ajustesDespacho}
+          onDevolucionChange={(cambio) => setAjustesDespacho((a) => ({
+            ...a,
+            devolucion: { ...a.devolucion, ...cambio },
+          }))}
+          onEgresosChange={(egresos) => setAjustesDespacho((a) => ({ ...a, egresos }))}
+          retencionBase={retencionBase}
+          netoBase={netoBase}
+          netoAjustado={netoAjustado}
+          idOperador={idOperadorDespacho}
           onOpenUnidadModal={() => setShowUnidadModal(true)}
           onOpenConductorModal={() => setShowConductorModal(true)}
           onOpenRetencionesModal={(valoresVista, sucursalActiva) => {
@@ -751,6 +892,7 @@ export const DespachoViajesPage = () => {
           cambiando={cambiando}
           onClose={() => setShowUnidadModal(false)}
           viajeDesc={viajeDesc}
+          despachosCount={detailData?.despachos_viaje?.length || 0}
         />
       )}
 

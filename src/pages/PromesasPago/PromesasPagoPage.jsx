@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import Skeleton from 'react-loading-skeleton';
 import { promesaPagoService } from '../../services/promesaPago.service';
-import { dialog } from '../../components/common/dialog/dialog';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { PromesasPorCobrarPanel } from './components/PromesasPorCobrarPanel';
 import { NuevaPromesaModal } from './components/NuevaPromesaModal';
 import { DetallePromesaModal } from './components/DetallePromesaModal';
+import { AnularPromesaModal } from './components/AnularPromesaModal';
 import toast from 'react-hot-toast';
 
 const formatCurrency = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
@@ -40,23 +42,29 @@ export const PromesasPagoPage = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [loading, setLoading] = useState(false);
+  const [cargado, setCargado] = useState(false);
   const [filtros, setFiltros] = useState({ texto: '', estado: '' });
+  const textoBuscado = useDebouncedValue(filtros.texto, 350);
+  const requestRef = useRef(0);
 
   const [showNueva, setShowNueva] = useState(false);
   const [modoInicial, setModoInicial] = useState('masiva');
   const [itemParaCrear, setItemParaCrear] = useState(null);
   const [verDetalle, setVerDetalle] = useState(null);
+  const [promesaAnular, setPromesaAnular] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const cargarListado = useCallback(async () => {
+    const token = ++requestRef.current;
     setLoading(true);
     try {
       const res = await promesaPagoService.listar({
         limit: pageSize,
         page,
-        texto: filtros.texto.trim(),
+        texto: textoBuscado.trim(),
         estado: filtros.estado,
       });
+      if (token !== requestRef.current) return;
       if (res.success) {
         setData(res.data || []);
         setTotal(res.total || 0);
@@ -64,13 +72,20 @@ export const PromesasPagoPage = () => {
         toast.error(res.message || 'Error al cargar promesas');
       }
     } finally {
-      setLoading(false);
+      if (token === requestRef.current) {
+        setLoading(false);
+        setCargado(true);
+      }
     }
-  }, [page, pageSize, filtros]);
+  }, [page, pageSize, textoBuscado, filtros.estado]);
 
   useEffect(() => {
-    if (activeTab === 'promesas') cargarListado();
-  }, [activeTab, cargarListado]);
+    if (activeTab !== 'promesas') return;
+    // Mientras el usuario escribe, `textoBuscado` va un paso atrás: se espera
+    // el debounce para no disparar una petición por cada tecla.
+    if (textoBuscado !== filtros.texto) return;
+    cargarListado();
+  }, [activeTab, cargarListado, textoBuscado, filtros.texto]);
 
   useEffect(() => {
     const item = location.state?.crearPara;
@@ -87,28 +102,7 @@ export const PromesasPagoPage = () => {
     if (activeTab === 'promesas') cargarListado();
   };
 
-  const handleAnular = async (p) => {
-    const { value: motivo } = await dialog.fire({
-      title: 'Anular promesa de pago',
-      text: `Se anulará la promesa de ${p.socio_nombre || 'el socio'} por ${formatCurrency(p.monto_total)}. La cuota administrativa volverá a estar sujeta a retención.`,
-      input: 'text',
-      inputPlaceholder: 'Motivo de anulación',
-      showCancelButton: true,
-      confirmButtonText: 'Anular',
-      cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#dc2626',
-      inputValidator: (value) => (!value || !value.trim() ? 'Debe indicar el motivo' : null),
-    });
-    if (motivo === undefined) return;
-
-    const res = await promesaPagoService.anular({ id_promesa_pago: p.id_promesa_pago, motivo: motivo.trim() });
-    if (res.success) {
-      toast.success(res.message || 'Promesa anulada');
-      refrescarTodo();
-    } else {
-      toast.error(res.message || 'No se pudo anular');
-    }
-  };
+  const handleAnular = (p) => setPromesaAnular(p);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -248,13 +242,16 @@ export const PromesasPagoPage = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {loading ? (
-                      <tr>
-                        <td colSpan={10} className="py-16 text-center text-slate-400">
-                          <i className="fas fa-circle-notch fa-spin text-2xl text-blue-500" />
-                          <p className="text-xs font-semibold mt-2">Cargando promesas...</p>
-                        </td>
-                      </tr>
+                    {loading && !cargado ? (
+                      Array.from({ length: 6 }).map((_, i) => (
+                        <tr key={`sk-${i}`} className="border-b border-slate-100">
+                          {Array.from({ length: 10 }).map((__, j) => (
+                            <td key={j} className="px-4 py-3">
+                              <Skeleton height={12} width={j === 2 ? 140 : 64} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))
                     ) : data.length === 0 ? (
                       <tr>
                         <td colSpan={10} className="py-16 text-center text-slate-400">
@@ -391,6 +388,14 @@ export const PromesasPagoPage = () => {
         <DetallePromesaModal
           idPromesa={verDetalle}
           onClose={() => setVerDetalle(null)}
+          onSuccess={refrescarTodo}
+        />
+      )}
+
+      {promesaAnular && (
+        <AnularPromesaModal
+          promesa={promesaAnular}
+          onClose={() => setPromesaAnular(null)}
           onSuccess={refrescarTodo}
         />
       )}

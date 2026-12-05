@@ -20,9 +20,20 @@ export const SucursalesBadgeCell = ({ value, row }) => {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="group flex flex-wrap items-center gap-1 max-w-[240px] text-left p-1 -m-1 rounded-lg hover:bg-indigo-50/60 transition-all cursor-pointer border border-transparent hover:border-indigo-200"
-          title="Clic para ver el listado completo de oficinas"
+          className={`group flex flex-wrap items-center gap-1 max-w-[240px] text-left p-1 -m-1 rounded-lg transition-all cursor-pointer border border-transparent ${
+            row?.es_cuota_fija
+              ? 'hover:bg-amber-50/70 hover:border-amber-200'
+              : 'hover:bg-indigo-50/60 hover:border-indigo-200'
+          }`}
+          title={row?.es_cuota_fija
+            ? 'Cuota fija: solo se retiene en estas oficinas. Los demás viajes no la cobrarán.'
+            : 'Clic para ver el listado completo de oficinas'}
         >
+          {row?.es_cuota_fija && (
+            <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[9px] font-black border border-amber-200">
+              <i className="fas fa-exclamation-triangle text-[8px]"></i> Solo {list.length}
+            </span>
+          )}
           {list.slice(0, 2).map((s, idx) => (
             <span
               key={idx}
@@ -127,8 +138,10 @@ export const SucursalesBadgeCell = ({ value, row }) => {
 
               {/* Footer */}
               <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
-                <p className="text-[9px] text-slate-400 font-medium">
-                  Este rubro sólo se deduce en despachos de las oficinas listadas.
+                <p className={`text-[9px] font-medium ${row?.es_cuota_fija ? 'text-amber-600' : 'text-slate-400'}`}>
+                  {row?.es_cuota_fija
+                    ? 'Cuota fija: los viajes de otras oficinas no la cobrarán. Edita el rubro y elige «Todas las oficinas» si debe aplicarse en todas (según el % de cada oficina).'
+                    : 'Este rubro sólo se deduce en despachos de las oficinas listadas.'}
                 </p>
                 <button
                   type="button"

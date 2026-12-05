@@ -32,6 +32,7 @@ import { cajaBoleteriaService } from '../../services/cajaBoleteria.service';
 import { COLORES_ASIENTOS_DEFAULT, normalizarColoresAsientos } from '../../config/coloresAsientos';
 import { api, clienteApi } from '../../config/axios';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { guardarContactoCliente } from '../../services/clienteDirectorio.service';
 import { validarCorreo } from '../../utils/emailValidation';
 import { validarDocumentoVenta, validarIdentificacionGuia } from '../../utils/identificacionUtils';
 import { useSocket } from '../../hooks/useSocket';
@@ -43,41 +44,14 @@ import {
   calcularEdad,
   tarifaDesdeEdad,
   hoyLocal,
-  getSessionUser
+  getSessionUser,
+  MINUTOS_GRACIA_VENTA,
+  obtenerSalidaEfectiva,
+  obtenerHoraSalidaParada,
+  obtenerHoraLimiteVenta
 } from './utils/boletoUtils';
 import { imprimirBoletoDirectoQZ, imprimirPdfDirecto } from './utils/boletoImpresion';
 import './NuevoBoletoPage.css';
-
-/// Tolerancia por defecto para vender boletos después de la hora de salida.
-/// El backend envía `minutos_gracia_venta` en cada viaje; este es el respaldo.
-const MINUTOS_GRACIA_VENTA = 10;
-
-const obtenerSalidaEfectiva = (viaje, fechaFallback) => {
-  if (!viaje) return null;
-
-  const fecha = String(viaje.fecha_viaje || fechaFallback || '').slice(0, 10);
-  const hora = String(
-    viaje.hora_origen_salida ||
-    viaje.hora_salida_rutas ||
-    viaje.hora ||
-    viaje.hora_salida ||
-    ''
-  ).slice(0, 8);
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !/^\d{2}:\d{2}(:\d{2})?$/.test(hora)) {
-    return null;
-  }
-
-  const salida = new Date(`${fecha}T${hora.length === 5 ? `${hora}:00` : hora}`);
-  if (Number.isNaN(salida.getTime())) return null;
-
-  const minutosOffset = Number(viaje.minutos_offset_parada ?? viaje.minutos_aplicados ?? 0);
-  if (Number.isFinite(minutosOffset) && minutosOffset > 0) {
-    salida.setMinutes(salida.getMinutes() + minutosOffset);
-  }
-
-  return salida;
-};
 
 const extractSucursalId = (val) => {
   if (!val) return null;
@@ -324,6 +298,14 @@ export const NuevoBoletoPage = () => {
     ? (viajeSeleccionadoLista.id_fkbus_viajes || '')
     : idBus;
   const capacidadBusMostrada = viajeSeleccionadoLista?.capacidad_buses || capacidadBus;
+
+  // Hasta qué hora puede vender la oficina actual (paso del bus por la parada
+  // + tolerancia). La frecuencia muestra la hora de origen, pero el límite de
+  // venta depende de la parada.
+  const limiteVenta = obtenerHoraLimiteVenta(viajeSeleccionadoLista, formData.fechaViaje);
+  const horaLimiteVenta = limiteVenta
+    ? `${limiteVenta.hora}${limiteVenta.dias > 0 ? ` +${limiteVenta.dias}d` : ''}`
+    : '';
 
   // El conteo usa la salida efectiva desde la agencia actual.
   useEffect(() => {
@@ -776,7 +758,7 @@ export const NuevoBoletoPage = () => {
           setPisosBus(busData.pisos_buses || 1);
           setMapaAsientos(busData.mapa_asientos || null);
           const selectedViaje = viajesDisponibles.find(v => String(v.id_viajes) === String(formData.idViaje));
-          const horaDelViaje = selectedViaje?.hora_salida_parada || selectedViaje?.hora_origen_salida || selectedViaje?.hora_salida_rutas || selectedViaje?.hora || selectedViaje?.hora_salida || busData.hora_viaje || formData.viajeTexto?.split(' - ')[0] || '';
+          const horaDelViaje = obtenerHoraSalidaParada(selectedViaje) || busData.hora_viaje || formData.viajeTexto?.split(' - ')[0] || '';
           setHoraViaje(horaDelViaje);
           if (busData.incluye_alimentos) setAlimentoInfo(busData);
           else setAlimentoInfo(null);
@@ -1582,6 +1564,26 @@ export const NuevoBoletoPage = () => {
       if (response.success) {
         const idBoleto = response.id_boleto;
         toast.success(esReserva ? 'Boleto(s) reservado(s) correctamente' : 'Boleto(s) generado(s) correctamente');
+
+        // El correo/celular capturados en la venta deben quedar en el
+        // directorio de clientes: antes solo se guardaban en el boleto y el
+        // cliente que volvía a comprar los tenía que dictar otra vez.
+        void guardarContactoCliente({
+          identificacion: formData.identificacion,
+          tipo_identificacion: formData.tipoIdentificacion,
+          nombre: formData.nombres,
+          direccion: formData.direccion,
+          telefono: formData.celular,
+          email: formData.correo,
+        }).then((guardado) => {
+          if (guardado?.success === false) {
+            toast(
+              'El boleto se emitió, pero el directorio de clientes no guardó el correo/celular. Vuelva a intentarlo.',
+              { icon: '⚠️', duration: 7000 }
+            );
+          }
+        });
+
         if (idBoleto) {
           // El envío al SRI lo realiza el backend (services/sriJobService) al
           // insertar el boleto. Aquí no se debe marcar como AUTORIZADO sin la
@@ -1796,6 +1798,7 @@ export const NuevoBoletoPage = () => {
           currentAgencia={currentAgencia}
           tiempoRestante={tiempoRestante}
           horaViaje={horaViaje}
+          horaLimiteVenta={horaLimiteVenta}
         />
 
         {/* 2. SELECTOR DE FECHA Y VIAJES DISPONIBLES */}
@@ -1822,7 +1825,7 @@ export const NuevoBoletoPage = () => {
             setFormData(prev => ({
               ...prev,
               idViaje: String(v.id_viajes),
-              viajeTexto: `${v.hora_salida_parada || v.hora || v.hora_salida} - Bus ${v.bus_disco || v.bus_codigo}`,
+              viajeTexto: `${obtenerHoraSalidaParada(v)} - Bus ${v.bus_disco || v.bus_codigo}`,
               destino: cambioViaje ? '' : prev.destino,
               origen: v.id_origen || prev.origen,
               asientosSeleccionados: [],
@@ -1830,7 +1833,7 @@ export const NuevoBoletoPage = () => {
             }));
             setDiscoBus(v.bus_disco || v.bus_codigo || '');
             setCapacidadBus(v.capacidad_buses || 40);
-            setHoraViaje(v.hora_salida_parada || v.hora || v.hora_salida || '');
+            setHoraViaje(obtenerHoraSalidaParada(v));
             setIdBus(v.id_fkbus_viajes || v.id_buses || v.bus_id || '');
           }}
         />
@@ -1864,7 +1867,7 @@ export const NuevoBoletoPage = () => {
                 }));
                 if (v) {
                   setDiscoBus(v.bus_disco || v.bus_codigo || '');
-                  setHoraViaje(v.hora_salida_parada || v.hora_origen_salida || v.hora_salida_rutas || v.hora || v.hora_salida || '');
+                  setHoraViaje(obtenerHoraSalidaParada(v));
                   setIdBus(v.id_fkbus_viajes || v.id_buses || v.bus_id || '');
                 }
               }}
@@ -2181,6 +2184,7 @@ export const NuevoBoletoPage = () => {
         viajeId={formData.idViaje}
         currentBusId={idBusVenta}
         currentChoferId={idChofer}
+        despachosCount={Number(viajeSeleccionadoLista?.despachos_count || 0)}
         onCambioExitoso={handleCambioBusExitoso}
       />
       <ReagendarBoletoModal

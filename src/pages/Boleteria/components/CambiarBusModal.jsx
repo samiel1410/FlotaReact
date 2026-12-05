@@ -5,7 +5,7 @@ import { api } from '../../../config/axios';
 const inputStyle = { flex: 1, padding: '5px 8px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12 };
 const smallBtnStyle = { background: '#0a365d', color: 'white', border: 'none', borderRadius: 4, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, flexShrink: 0 };
 
-export const CambiarBusModal = ({ isOpen, onClose, viajeId, currentBusId, currentChoferId, onCambioExitoso }) => {
+export const CambiarBusModal = ({ isOpen, onClose, viajeId, currentBusId, currentChoferId, despachosCount = 0, onCambioExitoso }) => {
   const [buses, setBuses] = useState([]);
   const [choferes, setChoferes] = useState([]);
   const [auxiliares, setAuxiliares] = useState([]);
@@ -142,7 +142,7 @@ export const CambiarBusModal = ({ isOpen, onClose, viajeId, currentBusId, curren
         id_auxiliar: selectedAuxiliar,
       });
       if (response.data?.success) {
-        toast.success('Bus y personal actualizados correctamente');
+        toast.success(response.data?.message || 'Bus y personal actualizados correctamente');
         // Se devuelve el disco y la capacidad del bus elegido para que el
         // footer y la frecuencia del viaje se actualicen de inmediato.
         const busElegido = buses.find(b => String(b.id_buses || b.id) === String(selectedBus));
@@ -151,7 +151,8 @@ export const CambiarBusModal = ({ isOpen, onClose, viajeId, currentBusId, curren
             id_bus: selectedBus,
             id_chofer: selectedChofer,
             disco: busElegido?.disco_buses ?? busElegido?.codigo_buses ?? undefined,
-            capacidad: busElegido?.capacidad_buses ?? undefined
+            capacidad: busElegido?.capacidad_buses ?? undefined,
+            despachos_actualizados: response.data?.data?.despachos_actualizados || 0
           });
         }
         onClose();
@@ -208,6 +209,21 @@ export const CambiarBusModal = ({ isOpen, onClose, viajeId, currentBusId, curren
               ))}
             </select>
           </div>
+
+          {Number(despachosCount) > 0 && (
+            <div style={{
+              background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e',
+              borderRadius: 6, padding: '8px 10px', fontSize: 11, lineHeight: 1.45,
+              display: 'flex', alignItems: 'flex-start', gap: 6
+            }}>
+              <i className="fas fa-exclamation-triangle" style={{ marginTop: 2 }}></i>
+              <span>
+                Este viaje ya tiene <b>{despachosCount} despacho(s)</b> registrado(s).
+                Al guardar, se reasignarán automáticamente al bus seleccionado.
+                <b> Los montos ya entregados no cambian.</b>
+              </span>
+            </div>
+          )}
 
           {/* ═══ CHOFER (combo + búsqueda por cédula) ═══ */}
           <div>
@@ -304,7 +320,11 @@ export const CambiarBusModal = ({ isOpen, onClose, viajeId, currentBusId, curren
               background: '#0a365d', color: 'white', cursor: 'pointer',
               fontSize: 12, fontWeight: 'bold', opacity: loading ? 0.7 : 1
             }}>
-            {loading ? 'Guardando...' : 'Guardar Cambios'}
+            {loading
+              ? 'Guardando...'
+              : Number(despachosCount) > 0
+              ? 'Guardar y actualizar despachos'
+              : 'Guardar Cambios'}
           </button>
         </div>
       </div>

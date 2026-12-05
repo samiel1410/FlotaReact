@@ -7,6 +7,7 @@ export const DespachoCambiarUnidadModal = ({
   cambiando,
   onClose,
   viajeDesc,
+  despachosCount = 0,
 }) => {
   const [selectedBus, setSelectedBus] = useState(currentId);
   const [busSearch, setBusSearch] = useState('');
@@ -54,6 +55,17 @@ export const DespachoCambiarUnidadModal = ({
             <p className="text-[10px] font-black text-blue-700 uppercase tracking-wider">Viaje Operativo</p>
             <p className="text-xs font-bold text-slate-800 mt-0.5">{viajeDesc}</p>
           </div>
+
+          {Number(despachosCount) > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2">
+              <i className="fas fa-exclamation-triangle text-amber-600 text-xs mt-0.5" />
+              <p className="text-[11px] leading-relaxed text-amber-900 font-semibold">
+                Este viaje ya tiene <b>{despachosCount} despacho(s)</b> registrado(s).
+                Al asignar la nueva unidad, los despachos se actualizarán automáticamente
+                al nuevo bus. <b>Los montos ya entregados no cambian.</b>
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -128,7 +140,9 @@ export const DespachoCambiarUnidadModal = ({
               className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5"
             >
               {cambiando ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-save" />}
-              <span>Asignar Unidad</span>
+              <span>
+                {Number(despachosCount) > 0 ? 'Asignar y actualizar despachos' : 'Asignar Unidad'}
+              </span>
             </button>
           </div>
         </div>

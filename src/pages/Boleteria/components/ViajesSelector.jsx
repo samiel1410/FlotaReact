@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  formatearHoraCorta,
+  obtenerHoraOrigenViaje,
+  obtenerHoraSalidaParada,
+  obtenerHoraLimiteVenta
+} from '../utils/boletoUtils';
 
 // La fecha del viaje llega como 'YYYY-MM-DD HH:mm:ss' o ISO. Se muestra tal cual
 // viene del viaje (sin pasar por Date para no correr un día por la zona horaria).
@@ -149,16 +155,20 @@ export const ViajesSelector = ({
                 </span>
               )}
               <i className="fas fa-clock" style={{ fontSize: 14 }}></i>
-              <span>
-                {v.hora_salida_parada ? v.hora_salida_parada.substring(0, 5) : (v.hora_origen_salida ? v.hora_origen_salida.substring(0, 5) : (v.hora || v.hora_salida || ''))}
+              <span title="Hora de salida del origen del viaje (la misma para todas las agencias)">
+                {formatearHoraCorta(obtenerHoraOrigenViaje(v))}
                 {Number(v.dias_offset_parada) > 0 && (
-                  <span title="El bus pasa por esta parada al día siguiente" style={{ fontSize: 11, marginLeft: 2, opacity: 0.85 }}>
-                    +{Number(v.dias_offset_parada)}d
+                  <span
+                    title="El bus pasa por esta parada después de la medianoche del día siguiente"
+                    style={{ fontSize: 11, marginLeft: 3, opacity: 0.85 }}
+                  >
+                    parada +{Number(v.dias_offset_parada)}d
                   </span>
                 )}
               </span>
               {v.es_despachado_origen && v.minutos_aplicados > 0 && (
                 <span
+                  title={`El bus pasa por esta oficina ${v.minutos_aplicados} minutos después de la salida del origen`}
                   style={{
                     fontSize: 12,
                     opacity: 0.85,
@@ -170,7 +180,7 @@ export const ViajesSelector = ({
                 </span>
               )}
               <span style={{ opacity: 0.75, fontWeight: 500 }}>
-                {v.nombre_rutas || v.nombre_aux}
+                {v.nombre_aux || v.nombre_rutas}
               </span>
               <span style={{ opacity: 0.75, fontWeight: 600 }}>
                 {v.bus_disco || v.bus_codigo}
@@ -265,7 +275,7 @@ export const ViajesSelector = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ color: '#64748b' }}>🗺️ Ruta:</span>
               <span style={{ fontWeight: 600, color: '#0f172a', textAlign: 'right' }}>
-                {hoveredViaje.nombre_rutas || hoveredViaje.nombre_aux || 'N/A'}
+                {hoveredViaje.nombre_aux || hoveredViaje.nombre_rutas || 'N/A'}
               </span>
             </div>
 
@@ -298,7 +308,7 @@ export const ViajesSelector = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ color: '#64748b' }}>Salida Programada Origen:</span>
                 <span style={{ fontWeight: 700, color: '#0f172a' }}>
-                  {hoveredViaje.hora_origen_salida ? hoveredViaje.hora_origen_salida.substring(0, 5) : (hoveredViaje.hora || 'N/A')}
+                  {formatearHoraCorta(obtenerHoraOrigenViaje(hoveredViaje)) || 'N/A'}
                 </span>
               </div>
 
@@ -317,12 +327,28 @@ export const ViajesSelector = ({
               }}>
                 <span style={{ color: '#0a365d', fontWeight: 600 }}>Hora en esta Parada:</span>
                 <span style={{ fontWeight: 800, color: '#0a365d', fontSize: 13 }}>
-                  {hoveredViaje.hora_salida_parada ? hoveredViaje.hora_salida_parada.substring(0, 5) : (hoveredViaje.hora_origen_salida ? hoveredViaje.hora_origen_salida.substring(0, 5) : 'N/A')}
+                  {formatearHoraCorta(obtenerHoraSalidaParada(hoveredViaje)) || 'N/A'}
                   {Number(hoveredViaje.dias_offset_parada) > 0 && (
                     <span style={{ fontSize: 11, marginLeft: 2 }}>+{Number(hoveredViaje.dias_offset_parada)}d</span>
                   )}
                 </span>
               </div>
+
+              {(() => {
+                const limite = obtenerHoraLimiteVenta(hoveredViaje, fechaViaje);
+                if (!limite) return null;
+                return (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: '#b45309', fontWeight: 600 }}>🕒 Venta hasta:</span>
+                    <span style={{ fontWeight: 800, color: '#b45309' }}>
+                      {limite.hora}
+                      {limite.dias > 0 && (
+                        <span style={{ fontSize: 11, marginLeft: 2 }}>+{limite.dias}d</span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>

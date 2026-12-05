@@ -126,7 +126,16 @@ try {
             dv.id_despacho_viaje,
             dv.id_fkviaje_despacho_viaje AS id_viaje,
             dv.motivo_despacho_viaje,
-            dv.tarifa_despacho_viaje AS retenido_total,
+            (GREATEST(0, COALESCE(dv.tarifa_despacho_viaje, 0) - COALESCE((
+                SELECT SUM(dva.monto) FROM despacho_viaje_ajuste dva
+                 WHERE dva.id_despacho_viaje = dv.id_despacho_viaje
+                   AND dva.tipo = 'DEVOLUCION'
+            ), 0))) AS retenido_total,
+            COALESCE((
+                SELECT SUM(dva.monto) FROM despacho_viaje_ajuste dva
+                 WHERE dva.id_despacho_viaje = dv.id_despacho_viaje
+                   AND dva.tipo = 'DEVOLUCION'
+            ), 0) AS devolucion,
             b.disco_buses,
             v.fecha_cierre,
             v.hora_origen_salida,
@@ -204,13 +213,14 @@ try {
 
     // ─── TOTALES ─────────────────────────────────────────────────────────────
     $tot_facturado = 0.0; $tot_cuota = 0.0; $tot_multas = 0.0; $tot_otros = 0.0;
-    $tot_retenido = 0.0; $tot_asientos = 0;
+    $tot_retenido = 0.0; $tot_asientos = 0; $tot_devolucion = 0.0;
     foreach ($despachos as $d) {
         $tot_facturado += (float)$d['facturado'];
         $tot_cuota     += (float)$d['cuota_adm'];
         $tot_multas    += (float)$d['multas'];
         $tot_otros     += (float)$d['otros'];
         $tot_retenido  += (float)$d['retenido_total'];
+        $tot_devolucion += (float)($d['devolucion'] ?? 0);
         $tot_asientos  += (int)$d['asientos'];
     }
     $tot_bonos = 0.0;
@@ -230,7 +240,7 @@ try {
     $datosHash = md5(json_encode([
         'v2-periodo-caja',
         $id_caja, $oficinista, $apertura_dt, $cierre_dt, count($despachos), $tot_facturado, $tot_retenido,
-        $tot_cuota, $tot_multas, $tot_otros, $tot_bonos, $tot_ingresos, $tot_egresos,
+        $tot_cuota, $tot_multas, $tot_otros, $tot_devolucion, $tot_bonos, $tot_ingresos, $tot_egresos,
         (string)$caja['estado_caja'], (string)$fecha_cierre
     ]));
     $cachePdfFile = $pdfCacheDir . 'cierre_bol_' . $id_caja . '_' . $datosHash . '.pdf';
@@ -388,6 +398,7 @@ try {
         ['Retenido por cuota administrativa:', '$' . number_format($tot_cuota, 2)],
         ['Retenido por multas / deudas:', '$' . number_format($tot_multas, 2)],
         ['Otras retenciones:', '$' . number_format($tot_otros, 2)],
+        ['(-) Devoluciones autorizadas:', '$' . number_format($tot_devolucion, 2)],
         ['TOTAL RETENIDO (queda en la oficina):', '$' . number_format($tot_retenido, 2)],
         ['TOTAL ENTREGADO (al bus):', '$' . number_format(max(0, $tot_facturado - $tot_retenido), 2)],
         ['Egresos por bonos:', '$' . number_format($tot_bonos, 2)],

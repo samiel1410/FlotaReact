@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Modal from '../../../components/common/Modal';
 import { promesaPagoService } from '../../../services/promesaPago.service';
+import { toLocalDate } from '../../../utils/dateUtils';
 import { PagoPromesaModal } from './PagoPromesaModal';
 import toast from 'react-hot-toast';
 
@@ -11,7 +12,7 @@ const formatoFecha = (f) => {
   const [y, m, d] = solo.split('-');
   return `${d}/${m}/${y}`;
 };
-const hoyISO = () => new Date().toISOString().slice(0, 10);
+const hoyISO = () => toLocalDate();
 
 const estadoCuota = (c) => {
   if (c.estado === 'PAGADA') return { label: 'Pagada', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };

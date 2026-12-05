@@ -2,6 +2,7 @@ import React from 'react';
 import DespachoOcupacionBar from './DespachoOcupacionBar';
 import DespachoAsientosTable from './DespachoAsientosTable';
 import DatosPagoDespacho from './DatosPagoDespacho';
+import DespachoAjustesDespacho from './DespachoAjustesDespacho';
 import { buildPdfUrl } from '../../../../utils/pdfUrlUtils';
 import { useAuth } from '../../../../context/AuthContext';
 
@@ -24,6 +25,14 @@ export const DespachoTripDetail = ({
   onOpenRetencionesModal,
   pagoDespacho = {},
   onPagoChange,
+  usuarios = [],
+  ajustesDespacho = { devolucion: { monto: '', motivo: '', autoriza: '' }, egresos: [] },
+  onDevolucionChange,
+  onEgresosChange,
+  retencionBase = 0,
+  netoBase = 0,
+  netoAjustado = 0,
+  idOperador = '',
 }) => {
   const { user } = useAuth();
 
@@ -245,6 +254,8 @@ export const DespachoTripDetail = ({
           retencion_aplicada: retencionPendiente,
           retencion_techo: parseFloat(sucVal.retencion || 0),
           entrega: Math.max(0, boletosPendiente - retencionPendiente),
+          devolucion: 0,
+          egresos: 0,
           porcentaje_retencion: porcentajeOficina,
           esPorSucursal: true,
           esTurnoPendiente: true,
@@ -257,6 +268,8 @@ export const DespachoTripDetail = ({
       // Sin venta pendiente: se muestra la venta acumulada de la oficina en el
       // viaje, nunca el consolidado de las otras sucursales.
       const retenidoOficina = parseFloat(sucVal.retencion_total ?? retencionPendiente) || 0;
+      const devolucionOficina = parseFloat(sucVal.devolucion_total || 0) || 0;
+      const egresosOficina = parseFloat(sucVal.egresos_total || 0) || 0;
       return {
         boletos: totalOficina,
         cantidad: cantidadOficina,
@@ -265,7 +278,11 @@ export const DespachoTripDetail = ({
         retencion_techo: sinRetencionFrecuencia
           ? 0
           : Math.round(totalOficina * (porcentajeOficina / 100) * 100) / 100,
-        entrega: Math.max(0, totalOficina - retenidoOficina),
+        entrega: sucVal.entrega_total !== undefined
+          ? Math.max(0, parseFloat(sucVal.entrega_total) || 0)
+          : Math.max(0, totalOficina - retenidoOficina + devolucionOficina - egresosOficina),
+        devolucion: devolucionOficina,
+        egresos: egresosOficina,
         porcentaje_retencion: porcentajeOficina,
         esPorSucursal: true,
         esTurnoPendiente: false,
@@ -282,6 +299,8 @@ export const DespachoTripDetail = ({
         retencion: globalRetencion,
         retencion_techo: parseFloat(detailData?.valores?.retencion_porcentual || 0),
         entrega: globalEntrega,
+        devolucion: parseFloat(detailData?.valores?.devolucion || 0) || 0,
+        egresos: parseFloat(detailData?.valores?.egresos || 0) || 0,
         esPorSucursal: false,
         esTurnoPendiente: false,
         sucursalNombre: 'General'
@@ -316,6 +335,8 @@ export const DespachoTripDetail = ({
       retencion: globalRetencion,
       retencion_techo: parseFloat(detailData?.valores?.retencion_porcentual || 0),
       entrega: globalEntrega,
+      devolucion: parseFloat(detailData?.valores?.devolucion || 0) || 0,
+      egresos: parseFloat(detailData?.valores?.egresos || 0) || 0,
       esPorSucursal: false,
       esTurnoPendiente: false,
       sucursalNombre: 'General'
@@ -343,24 +364,36 @@ export const DespachoTripDetail = ({
   const desgloseRetencion = (() => {
     const simulados = (detailData?.valores?.conceptos_retencion || [])
       .filter((c) => Number(c.aplicado) > 0)
-      .map((c) => ({ nombre: c.concepto, monto: Number(c.aplicado || 0), tope: c.tope }));
+      .map((c) => ({
+        nombre: c.concepto,
+        monto: Number(c.aplicado || 0),
+        tope: c.tope,
+        esCuotaFija: Boolean(c.es_cuota_fija),
+      }));
     if (simulados.length > 0) {
       return { titulo: 'Se retendrá en este despacho', items: simulados };
     }
     const aplicados = (detailData?.valores?.retenciones_detalle || [])
       .filter((r) => Number(r.monto) > 0)
-      .map((r) => ({ nombre: r.nombre, monto: Number(r.monto || 0), tope: r.cobro_total_despacho == 1 ? 'TOTAL' : null }));
+      .map((r) => ({
+        nombre: r.nombre,
+        monto: Number(r.monto || 0),
+        tope: r.tope || (r.cobro_total_despacho == 1 ? 'TOTAL' : null),
+      }));
     return { titulo: 'Retenciones aplicadas en este viaje', items: aplicados };
   })();
 
-  // Neto del turno que la oficina debe entregar al despachar. Se muestra como
-  // referencia del monto; el oficinista puede ajustarlo.
-  const netoTurno = (() => {
-    const valor = (pendienteDespacho?.hay_pendientes ? pendienteDespacho.entrega : null)
-      ?? valoresVista.entrega
-      ?? 0;
-    return Math.max(0, Number(valor) || 0);
-  })();
+  // Valores visibles: mientras haya venta por despachar se suman los ajustes
+  // que el oficinista está capturando; si ya se despachó, vienen del backend.
+  const devolucionMostrada = hayVentasPendientes
+    ? (Number(ajustesDespacho?.devolucion?.monto) || 0)
+    : (Number(valoresVista.devolucion) || 0);
+  const egresosMostrados = hayVentasPendientes
+    ? (ajustesDespacho?.egresos || []).reduce((s, e) => s + (Number(e?.monto) || 0), 0)
+    : (Number(valoresVista.egresos) || 0);
+  const entregaMostrada = hayVentasPendientes
+    ? (Number(netoAjustado) || 0)
+    : valoresVista.entrega;
 
   // Pago visible en el propio panel (sin ventanas aparte): la oficina elige
   // efectivo o transferencia, ingresa el monto y, si es transferencia, el
@@ -370,6 +403,20 @@ export const DespachoTripDetail = ({
       <div className="flex items-center gap-2 mb-2">
         <i className="fas fa-money-check-dollar text-emerald-600 text-xs" />
         <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">Forma de pago del despacho</span>
+      </div>
+      <div className="mb-3">
+        <DespachoAjustesDespacho
+          devolucion={ajustesDespacho.devolucion}
+          onDevolucionChange={onDevolucionChange}
+          egresos={ajustesDespacho.egresos}
+          onEgresosChange={onEgresosChange}
+          usuarios={usuarios}
+          idOperador={idOperador}
+          retencion={retencionBase}
+          entregaBase={netoBase}
+          netoAjustado={netoAjustado}
+          disabled={despachando || noCumpliendo}
+        />
       </div>
       <DatosPagoDespacho
         metodoPago={pagoDespacho.metodoPago || ''}
@@ -381,7 +428,7 @@ export const DespachoTripDetail = ({
         imagenComprobante={pagoDespacho.imagenComprobante || ''}
         onImagenComprobanteChange={(dataUrl) => onPagoChange?.({ imagenComprobante: dataUrl })}
         montoLabel="Dinero a entregar"
-        montoHint={`Neto del turno: $${netoTurno.toFixed(2)} · puede entregar igual o más, nunca menos`}
+        montoHint={`Neto del turno con ajustes: $${Number(netoAjustado || 0).toFixed(2)} · puede entregar igual o más, nunca menos`}
         disabled={despachando || noCumpliendo}
       />
     </div>
@@ -679,7 +726,15 @@ export const DespachoTripDetail = ({
             </div>
 
             <div
-              onClick={() => onOpenRetencionesModal && onOpenRetencionesModal(valoresVista, targetSucursalActiva || detailData?.sucursal_actual)}
+              onClick={() => onOpenRetencionesModal && onOpenRetencionesModal(
+                {
+                  ...valoresVista,
+                  entrega: Number(entregaMostrada) || 0,
+                  devolucion: devolucionMostrada,
+                  egresos: egresosMostrados,
+                },
+                targetSucursalActiva || detailData?.sucursal_actual
+              )}
               className="bg-rose-50/60 hover:bg-rose-100/70 border border-rose-200/80 hover:border-rose-300 rounded-xl p-3.5 text-center cursor-pointer transition-all shadow-sm hover:shadow-md group active:scale-95 relative"
               title="Haga clic para ver el desglose detallado de retenciones y cobros"
             >
@@ -690,6 +745,19 @@ export const DespachoTripDetail = ({
               <p className="text-2xl font-black font-mono text-rose-600 mt-1">
                 -${valoresVista.retencion.toFixed(2)}
               </p>
+              {(devolucionMostrada > 0.009 || egresosMostrados > 0.009) && (
+                <span className="text-[9px] font-bold text-slate-500 block mt-0.5">
+                  {devolucionMostrada > 0.009 && (
+                    <span className="text-emerald-700">+ Devolución ${devolucionMostrada.toFixed(2)}</span>
+                  )}
+                  {egresosMostrados > 0.009 && (
+                    <span className="text-rose-500">
+                      {devolucionMostrada > 0.009 ? ' · ' : ''}
+                      - Egresos ${egresosMostrados.toFixed(2)}
+                    </span>
+                  )}
+                </span>
+              )}
               {(valoresVista.retencion_techo ?? 0) > valoresVista.retencion + 0.009 && (
                 <span className="text-[9px] font-bold text-slate-400 block mt-0.5">
                   Techo del %: ${(valoresVista.retencion_techo || 0).toFixed(2)}
@@ -707,7 +775,7 @@ export const DespachoTripDetail = ({
                 {liquidacionEntregada ? 'Neto Entregado' : 'Neto a Entregar'} {valoresVista.esPorSucursal ? `(${valoresVista.sucursalNombre})` : ''}
               </p>
               <p className="text-2xl font-black font-mono text-emerald-700 mt-1">
-                ${valoresVista.entrega.toFixed(2)}
+                ${Number(entregaMostrada || 0).toFixed(2)}
               </p>
             </div>
           </div>
@@ -737,6 +805,11 @@ export const DespachoTripDetail = ({
                           100% boletos
                         </span>
                       )}
+                      {(item.tope === 'SOBRANTE' || item.esCuotaFija) && (
+                        <span className="ml-1.5 text-[8px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1 py-0.5 rounded">
+                          Sobrante del %
+                        </span>
+                      )}
                     </span>
                     <span className="font-mono font-bold text-rose-600 whitespace-nowrap">
                       -${item.monto.toFixed(2)}
@@ -761,6 +834,25 @@ export const DespachoTripDetail = ({
               <p className="mt-1 text-[11px] text-emerald-900/80 font-semibold leading-snug">
                 Este bus tiene una promesa de pago activa: no se le retiene nada en este despacho
                 (ni cuota de accidentes, ni consorcio, ni cuota administrativa). Se entrega el 100% de la venta.
+              </p>
+            </div>
+          )}
+
+          {/* La ruta nace en otra ciudad: esta oficina solo vende un tramo. */}
+          {detailData?.valores?.oficina_es_origen_ruta === false && (
+            <div className="mt-3 bg-amber-50 border border-amber-200 rounded-xl p-3">
+              <div className="flex items-center gap-2">
+                <i className="fas fa-route text-amber-600 text-xs" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-800">
+                  Venta de tramo: su oficina no es el origen de la ruta
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-amber-900/80 font-semibold leading-snug">
+                {detailData?.valores?.ruta_retencion?.nombre_ruta
+                  ? `La ruta «${detailData.valores.ruta_retencion.nombre_ruta}» nace en otra ciudad. `
+                  : ''}
+                Esta oficina vendió pasajes para un bus que solo pasa por aquí: la venta se entrega completa
+                y la retención se aplica en la oficina de origen.
               </p>
             </div>
           )}

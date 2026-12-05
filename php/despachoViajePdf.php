@@ -635,6 +635,7 @@ try {
     // 3. Consulta de cobros/retenciones
     $totalRetenciones = 0;
     $cobros = [];
+    $ajustesDespacho = [];
 
     $id_desp_val = !empty($despacho['id_despacho_viaje']) ? intval($despacho['id_despacho_viaje']) : 0;
     $id_viaje_val = intval($despacho['id_viajes'] ?? $id_despacho_viaje);
@@ -669,6 +670,26 @@ try {
         $stmt_cobros->close();
 
         $cobros = array_merge($cobros_log, $cobros_bus);
+
+        // Ajustes autorizados del despacho: devolución de retención y egresos.
+        // La tabla puede no existir en inquilinos sin la migración: se omite.
+        $ajustesDespacho = [];
+        try {
+            $stmt_ajustes = $conn->prepare(
+                "SELECT tipo, monto, motivo, nombre_usuario_autoriza
+                   FROM despacho_viaje_ajuste
+                  WHERE id_despacho_viaje = ?
+                  ORDER BY id_despacho_viaje_ajuste ASC"
+            );
+            if ($stmt_ajustes) {
+                $stmt_ajustes->bind_param("i", $id_desp_val);
+                $stmt_ajustes->execute();
+                $ajustesDespacho = $stmt_ajustes->get_result()->fetch_all(MYSQLI_ASSOC);
+                $stmt_ajustes->close();
+            }
+        } catch (Throwable $eAjustes) {
+            $ajustesDespacho = [];
+        }
     }
 
     $tarifaDespacho = floatval($despacho['tarifa_despacho_viaje'] ?? 0);
@@ -686,7 +707,19 @@ try {
         $totalRetenciones = $tarifaDespacho;
     }
 
-    $total_entrega = max(0, $total_boletos - $totalRetenciones);
+    $totalDevolucion = 0;
+    $totalEgresos = 0;
+    foreach ($ajustesDespacho as $ajuste) {
+        $tipoAjuste = strtoupper((string)($ajuste['tipo'] ?? ''));
+        if ($tipoAjuste === 'DEVOLUCION') {
+            $totalDevolucion += floatval($ajuste['monto'] ?? 0);
+        } elseif ($tipoAjuste === 'EGRESO') {
+            $totalEgresos += floatval($ajuste['monto'] ?? 0);
+        }
+    }
+
+    // Neto que recibe el conductor: venta - retención + devoluciones - egresos.
+    $total_entrega = max(0, $total_boletos - $totalRetenciones + $totalDevolucion - $totalEgresos);
 
     $raw_fecha = !empty($despacho['fecha_viaje']) ? $despacho['fecha_viaje'] : (!empty($despacho['dia_viajes']) ? $despacho['dia_viajes'] : $despacho['fecha_salida_despacho_viaje']);
     $fecha_salida = $raw_fecha ? date('d/m/Y', strtotime($raw_fecha . ' +' . intval($dias_offset_parada) . ' days')) : date('d/m/Y');
@@ -775,7 +808,7 @@ try {
     $margen = 4;
     $anchoUtil = $anchoPapel - ($margen * 2); // 72mm
 
-    $numFilasTotal = count($ventasPuntos) + count($cobros);
+    $numFilasTotal = count($ventasPuntos) + count($cobros) + count($ajustesDespacho);
     $altoEstimado = max(220, 160 + ($numFilasTotal * 5.5));
 
     $pdf = new TCPDF('P', 'mm', array($anchoPapel, $altoEstimado), true, 'UTF-8', false);
@@ -955,6 +988,37 @@ try {
     $pdf->Cell($wConc, 4, 'TOTAL RETENCIONES:', 'T', 0, 'L');
     $pdf->Cell($wValC, 4, '$' . number_format($totalRetenciones, 2), 'T', 1, 'R');
 
+    // ─── 4.b AJUSTES AUTORIZADOS (devolución / egresos) ─────────────────────
+    if (count($ajustesDespacho) > 0) {
+        $pdf->Ln(1);
+        $pdf->SetFont('helvetica', 'B', 7.5);
+        $pdf->Cell($anchoUtil, 4, 'DEVOLUCIÓN / EGRESOS:', 0, 1, 'L');
+
+        foreach ($ajustesDespacho as $ajuste) {
+            $esDevolucion = strtoupper((string)($ajuste['tipo'] ?? '')) === 'DEVOLUCION';
+            $montoAjuste = floatval($ajuste['monto'] ?? 0);
+
+            $pdf->SetFont('helvetica', 'B', 7.2);
+            $pdf->Cell($wConc, 3.7, $esDevolucion ? 'DEVOLUCIÓN RETENCIÓN' : 'EGRESO', 0, 0, 'L');
+            $pdf->Cell(
+                $wValC,
+                3.7,
+                ($esDevolucion ? '' : '-') . '$' . number_format($montoAjuste, 2),
+                0,
+                1,
+                'R'
+            );
+
+            $detalleAjuste = 'Motivo: ' . trim((string)($ajuste['motivo'] ?? ''));
+            if ($esDevolucion) {
+                $autorizaAjuste = trim((string)($ajuste['nombre_usuario_autoriza'] ?? ''));
+                $detalleAjuste .= ' · Autoriza: ' . ($autorizaAjuste !== '' ? $autorizaAjuste : 'N/D');
+            }
+            $pdf->SetFont('helvetica', '', 6.8);
+            $pdf->MultiCell($anchoUtil, 3.2, $detalleAjuste, 0, 'L', false, 1);
+        }
+    }
+
     // ─── 5. RESUMEN FINANCIERO ───────────────────────────────────────────────
     $pdf->Ln(1);
     $wResKey = 48;
@@ -977,6 +1041,16 @@ try {
 
     $pdf->Cell($wResKey, 3.9, '(-) RETENCIONES:', 0, 0, 'L');
     $pdf->Cell($wResVal, 3.9, '$' . number_format($totalRetenciones, 2), 0, 1, 'R');
+
+    if ($totalDevolucion > 0.009) {
+        $pdf->Cell($wResKey, 3.9, '(+) DEVOLUCIÓN RET.:', 0, 0, 'L');
+        $pdf->Cell($wResVal, 3.9, '$' . number_format($totalDevolucion, 2), 0, 1, 'R');
+    }
+
+    if ($totalEgresos > 0.009) {
+        $pdf->Cell($wResKey, 3.9, '(-) EGRESOS:', 0, 0, 'L');
+        $pdf->Cell($wResVal, 3.9, '$' . number_format($totalEgresos, 2), 0, 1, 'R');
+    }
 
     // ─── 6. TOTAL A RECIBIR (Cuadro Destacado) ────────────────────────────────
     $pdf->Ln(1.5);

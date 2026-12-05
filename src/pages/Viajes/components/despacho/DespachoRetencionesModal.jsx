@@ -41,13 +41,28 @@ export const DespachoRetencionesModal = ({
 
   const avisosRetencion = React.useMemo(() => valores?.avisos_retencion || [], [valores?.avisos_retencion]);
   const frecuenciaRetencion = valores?.frecuencia_retencion || null;
+  const conceptosTodos = React.useMemo(() => valores?.conceptos_retencion || [], [valores?.conceptos_retencion]);
   const conceptosRetencion = React.useMemo(
-  // Solo los conceptos que REALMENTE se cobran: los que quedan en $0 no aportan
-  // nada aquí (su saldo pendiente ya se informa en "Cobros pendientes").
-  () => (valores?.conceptos_retencion || []).filter(c => parseFloat(c.aplicado || 0) > 0),
-  [valores?.conceptos_retencion]
-);
+    // Solo los conceptos que REALMENTE se cobran: los que quedan en $0 no aportan
+    // nada aquí (su saldo pendiente ya se informa en "Cobros pendientes").
+    () => conceptosTodos.filter(c => parseFloat(c.aplicado || 0) > 0),
+    [conceptosTodos]
+  );
+  const conceptosSinFrecuencia = React.useMemo(
+    () => conceptosTodos.filter(c => c.aplica === false && c.motivo_no_aplica === 'NO_APLICA_FRECUENCIA'),
+    [conceptosTodos]
+  );
+  const oficinaNoEsOrigenRuta = valores?.oficina_es_origen_ruta === false;
+  const rutaRetencion = valores?.ruta_retencion || null;
   const conceptosPendientes = React.useMemo(() => valores?.conceptos_pendientes || [], [valores?.conceptos_pendientes]);
+
+  // Ajustes autorizados del despacho (devolución de retención / egresos).
+  const devolucionAjuste = parseFloat(valoresVista?.devolucion ?? valores?.devolucion ?? 0) || 0;
+  const egresosAjuste = parseFloat(valoresVista?.egresos ?? valores?.egresos ?? 0) || 0;
+  const ajustesDetalle = Array.isArray(valores?.ajustes_despacho) ? valores.ajustes_despacho : [];
+  // En el turno pendiente los ajustes se capturan en el panel de despacho; los
+  // históricos pertenecen a despachos anteriores y no deben mezclarse aquí.
+  const ajustesDetalleMostrar = valoresVista?.esTurnoPendiente ? [] : ajustesDetalle;
 
   const isSucursal = modoVista === 'SUCURSAL' && valoresSucursal;
 
@@ -139,6 +154,14 @@ export const DespachoRetencionesModal = ({
   const getPrioridadBadge = (item) => {
     const esCobro = item.tipo !== 'DEUDA_SOCIO';
     const esCobroTotal = Number(item.cobro_total_despacho) === 1;
+
+    if (item.tope === 'SOBRANTE' || item.es_cuota_fija) {
+      return (
+        <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-md border border-emerald-200">
+          <i className="fas fa-percent text-[9px]" /> Sobrante del %
+        </span>
+      );
+    }
 
     // Sólo es "multa" cuando el concepto es realmente una multa (deuda con tope
     // del 100%); un cobro con tope del 100% es un cobro, no una multa.
@@ -267,6 +290,14 @@ export const DespachoRetencionesModal = ({
                     Frecuencia sin retención total
                   </span>
                 )}
+                {oficinaNoEsOrigenRuta && (
+                  <span
+                    className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-200"
+                    title="La ruta nace en otra ciudad: esta oficina solo vende un tramo y entrega la venta completa."
+                  >
+                    Oficina no es origen de la ruta
+                  </span>
+                )}
                 {frecuenciaRetencion && frecuenciaRetencion.modo !== 'NORMAL' && (
                   <span
                     className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
@@ -354,6 +385,89 @@ export const DespachoRetencionesModal = ({
 
         {/* Contenido */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1">
+
+          {(devolucionAjuste > 0.009 || egresosAjuste > 0.009) && (
+            <div className="border border-emerald-200 rounded-xl overflow-hidden bg-emerald-50/40 shadow-sm">
+              <div className="bg-emerald-50 px-4 py-2.5 border-b border-emerald-200 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <i className="fas fa-sliders-h text-emerald-600 text-xs" />
+                  <h4 className="text-[11px] font-black uppercase tracking-wider text-emerald-900">
+                    Ajustes autorizados del despacho
+                  </h4>
+                </div>
+                <span className="text-[10px] font-black font-mono text-emerald-800">
+                  {devolucionAjuste > 0.009 ? `+$${devolucionAjuste.toFixed(2)}` : ''}
+                  {devolucionAjuste > 0.009 && egresosAjuste > 0.009 ? ' · ' : ''}
+                  {egresosAjuste > 0.009 ? `-$${egresosAjuste.toFixed(2)}` : ''}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 space-y-1.5">
+                {devolucionAjuste > 0.009 && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                    <span className="flex items-center gap-1.5">
+                      <i className="fas fa-rotate-left text-emerald-600 text-[10px]" />
+                      Devolución de retención
+                    </span>
+                    <span className="font-mono text-emerald-700">+${devolucionAjuste.toFixed(2)}</span>
+                  </div>
+                )}
+                {egresosAjuste > 0.009 && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-700">
+                    <span className="flex items-center gap-1.5">
+                      <i className="fas fa-receipt text-rose-500 text-[10px]" />
+                      Egresos pagados por la oficina
+                    </span>
+                    <span className="font-mono text-rose-600">-${egresosAjuste.toFixed(2)}</span>
+                  </div>
+                )}
+                {ajustesDetalleMostrar.map((ajuste, index) => {
+                  const esDevolucion = String(ajuste.tipo || '').toUpperCase() === 'DEVOLUCION';
+                  return (
+                    <p key={index} className="text-[10px] font-semibold text-slate-500 leading-snug">
+                      <b className={esDevolucion ? 'text-emerald-700' : 'text-rose-600'}>
+                        {esDevolucion ? 'Devolución' : 'Egreso'} ${Number(ajuste.monto || 0).toFixed(2)}:
+                      </b>{' '}
+                      {ajuste.motivo || 'Sin motivo'}
+                      {esDevolucion && ajuste.nombre_usuario_autoriza
+                        ? ` · Autoriza: ${ajuste.nombre_usuario_autoriza}`
+                        : ''}
+                    </p>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {oficinaNoEsOrigenRuta && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+              <div className="flex items-center gap-2">
+                <i className="fas fa-route text-amber-600 text-xs" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-800">
+                  Venta de tramo: esta oficina no es el origen de la ruta
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-amber-900/80 font-semibold leading-snug">
+                {rutaRetencion?.nombre_ruta ? `La ruta «${rutaRetencion.nombre_ruta}» nace en otra ciudad. ` : ''}
+                Esta oficina vendió pasajes para un bus que solo pasa por aquí, así que su venta se entrega
+                completa: no se descuenta comisión ni cuotas fijas. La retención corresponde a la oficina de origen.
+              </p>
+            </div>
+          )}
+
+          {conceptosSinFrecuencia.length > 0 && (
+            <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3">
+              <div className="flex items-center gap-2">
+                <i className="fas fa-clock text-indigo-600 text-xs" />
+                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-800">
+                  Conceptos que no aplican en esta frecuencia
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-indigo-900/80 font-semibold leading-snug">
+                {conceptosSinFrecuencia.map((c) => c.concepto).join(', ')}.
+                {' '}Están configurados solo para otras rutas u horarios de esta oficina.
+              </p>
+            </div>
+          )}
 
           {/* Desglose de Retenciones por Sucursal de Venta */}
           {sucursalesDesgloseFiltrado && sucursalesDesgloseFiltrado.length > 0 && (
@@ -508,11 +622,13 @@ export const DespachoRetencionesModal = ({
                               <span className="text-[10px] text-slate-500 font-bold">
                                 No se cobra: {motivoNoAplica === 'NO_APLICA_SUCURSAL'
                                   ? 'este cobro no aplica a la sucursal de este despacho'
-                                  : motivoNoAplica === 'YA_COBRADO_VIAJE'
-                                    ? 'ya se cobró en un despacho anterior de esta oficina para este mismo viaje'
-                                    : motivoNoAplica === 'YA_COBRADO_HOY'
-                                      ? 'ya se cobró en otro despacho del bus'
-                                      : 'no aplica en este despacho'}
+                                  : motivoNoAplica === 'NO_APLICA_FRECUENCIA'
+                                    ? 'este concepto está configurado solo para otras rutas u horarios de la oficina'
+                                    : motivoNoAplica === 'YA_COBRADO_VIAJE'
+                                      ? 'ya se cobró en un despacho anterior de esta oficina para este mismo viaje'
+                                      : motivoNoAplica === 'YA_COBRADO_HOY'
+                                        ? 'ya se cobró en otro despacho del bus'
+                                        : 'no aplica en este despacho'}
                               </span>
                             )}
                             {aplica && !omitido && pendiente > 0 && aplicado > 0 && (
@@ -531,9 +647,15 @@ export const DespachoRetencionesModal = ({
                           <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${
                             (c.tope === 'TOTAL' || c.bolsa_total)
                               ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                              : (c.tope === 'SOBRANTE' || c.es_cuota_fija)
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-slate-50 text-slate-600 border-slate-200'
                           }`}>
-                            {(c.tope === 'TOTAL' || c.bolsa_total) ? '100% boletos' : '% sucursal'}
+                            {(c.tope === 'TOTAL' || c.bolsa_total)
+                              ? '100% boletos'
+                              : (c.tope === 'SOBRANTE' || c.es_cuota_fija)
+                                ? 'Sobrante del %'
+                                : '% sucursal'}
                           </span>
                           {c.porcentaje_usado !== null && c.porcentaje_usado !== undefined && (
                             <span className="block text-[9px] text-slate-400 font-mono mt-0.5">

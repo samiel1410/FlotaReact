@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { cobrosService } from '../../services/cobros.service';
 import { PagoDeudaModal } from '../../components/common/PagoDeudaModal';
 import { DateRangePicker } from '../../components/common/DateRangePicker';
+import { useAuth } from '../../hooks/useAuth';
 
 const MESES = [
   { value: '01', label: 'Enero' },
@@ -36,6 +37,8 @@ const formatFecha = (f) => {
 
 export const CuotaAdminPage = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const esSuperAdmin = parseInt(user?.rol_usuario ?? user?.rol ?? 0, 10) === 5;
   // ── Estados de Datos y Paginación ───────────────────────────
   const [data, setData] = useState([]);
   const [total, setTotal] = useState(0);
@@ -68,6 +71,9 @@ export const CuotaAdminPage = () => {
   const [socioGen, setSocioGen] = useState('');
   const [busquedaSocio, setBusquedaSocio] = useState('');
 
+  // ── Estado de la cuota del periodo seleccionado ──────────────
+  const [estadoPeriodo, setEstadoPeriodo] = useState({ loading: false, data: [], resumen: null, error: null });
+
   const socioSeleccionado = useMemo(
     () => socios.find((s) => String(s.id_socio) === String(socioGen)) || null,
     [socios, socioGen]
@@ -84,6 +90,22 @@ export const CuotaAdminPage = () => {
     });
   }, [socios, busquedaSocio]);
 
+  const estadoPorSocio = useMemo(() => {
+    const mapa = new Map();
+    (estadoPeriodo.data || []).forEach((s) => mapa.set(String(s.id_socio), s));
+    return mapa;
+  }, [estadoPeriodo.data]);
+
+  const socioEstado = useMemo(
+    () => (socioGen ? estadoPorSocio.get(String(socioGen)) || null : null),
+    [estadoPorSocio, socioGen]
+  );
+
+  const pendientesPeriodo = useMemo(
+    () => (estadoPeriodo.data || []).filter((s) => !s.ya_generada),
+    [estadoPeriodo.data]
+  );
+
   const cargarSocios = useCallback(async () => {
     setLoadingSocios(true);
     try {
@@ -97,14 +119,39 @@ export const CuotaAdminPage = () => {
     }
   }, []);
 
+  const cargarEstadoPeriodo = useCallback(async (mes, anio) => {
+    setEstadoPeriodo((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const res = await cobrosService.estadoCuotaAdmin({ mes, anio });
+      if (res.success) {
+        setEstadoPeriodo({ loading: false, data: res.data || [], resumen: res.resumen || null, error: null });
+      } else {
+        setEstadoPeriodo({ loading: false, data: [], resumen: null, error: res.message || 'No se pudo consultar el periodo' });
+      }
+    } catch {
+      setEstadoPeriodo({ loading: false, data: [], resumen: null, error: 'Error al consultar el periodo' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!showGenerarModal) return;
+    cargarEstadoPeriodo(mesGen, anioGen);
+  }, [showGenerarModal, mesGen, anioGen, cargarEstadoPeriodo]);
+
   const abrirGenerarModal = () => {
     setShowGenerarModal(true);
+    setEstadoPeriodo({ loading: true, data: [], resumen: null, error: null });
     if (socios.length === 0) cargarSocios();
   };
 
   const years = useMemo(() => {
     return Array.from({ length: 5 }, (_, i) => String(now.getFullYear() - 2 + i));
   }, [now]);
+
+  const mesGenLabel = useMemo(
+    () => MESES.find((m) => m.value === mesGen)?.label || mesGen,
+    [mesGen]
+  );
 
   // ── Cargar Listado de Cuotas ─────────────────────────────────
   const loadData = useCallback(async () => {
@@ -125,13 +172,13 @@ export const CuotaAdminPage = () => {
 
       const res = await cobrosService.listarDeudas(params);
       if (res.success) {
-        // Filtrar estrictamente solo Cuotas Administrativas (excluir cuotas de despacho o cobros operativos)
+        // El backend ya separa deudas tipo CUOTA_ADMIN de los cobros de
+        // despacho; aquí solo se descartan conceptos de despacho.
         const cuotasAdmin = (res.data || []).filter((item) => {
           const c = (item.concepto || '').toUpperCase();
           const t = (item.tipo_nombre || '').toUpperCase();
           const o = (item.observacion || '').toUpperCase();
-          if (c.includes('DESPACHO') || t.includes('DESPACHO') || o.includes('DESPACHO')) return false;
-          return c.includes('ADMIN') || t.includes('ADMIN') || parseFloat(item.valor_original) > 10;
+          return !(c.includes('DESPACHO') || t.includes('DESPACHO') || o.includes('DESPACHO'));
         });
         setData(cuotasAdmin);
         setTotal(res.total || cuotasAdmin.length);
@@ -208,11 +255,19 @@ export const CuotaAdminPage = () => {
       toast.error('Seleccione un socio para generar la cuota');
       return;
     }
+    if (!esIndividual && estadoPeriodo.resumen && pendientesPeriodo.length === 0) {
+      toast('Todos los socios ya tienen la cuota de este periodo', { icon: 'ℹ️' });
+      return;
+    }
+    if (esIndividual && socioEstado?.ya_generada) {
+      toast('El socio ya tiene la cuota de este periodo', { icon: 'ℹ️' });
+      return;
+    }
 
     const detalleDestino = esIndividual
       ? `<b>Socio:</b> ${socioSeleccionado.socio_nombre || 'Socio'}${socioSeleccionado.socio_cedula ? ` (${socioSeleccionado.socio_cedula})` : ''}<br>
          <b>Bus:</b> ${socioSeleccionado.discos || 'Sin disco'}<br>`
-      : 'Se generará una deuda automática para todos los socios con buses activos.<br><br>';
+      : `Se generará una deuda automática para <b>${pendientesPeriodo.length}</b> socio(s) que aún no tienen la cuota de este periodo.<br><br>`;
 
     const confirm = await dialog.fire({
       title: esIndividual ? '¿Generar cuota administrativa individual?' : '¿Generar cuota administrativa mensual?',
@@ -246,17 +301,24 @@ export const CuotaAdminPage = () => {
       if (res.success) {
         const d = res.data || {};
         dialog.fire({
-          title: esIndividual ? 'Cuota Individual Generada' : (d.fallidos ? 'Cuotas Generadas con Observaciones' : 'Cuotas Generadas con Éxito'),
+          title: esIndividual
+            ? (res.ya_existia ? 'La cuota ya existía' : 'Cuota Individual Generada')
+            : (d.fallidos
+              ? 'Cuotas Generadas con Observaciones'
+              : ((d.insertados || 0) === 0 ? 'Sin cuotas nuevas' : 'Cuotas Generadas con Éxito')),
           html: esIndividual
             ? (res.message || 'Cuota generada correctamente.')
-            : `Se registraron <b>${d.insertados || 0}</b> cuotas administrativas de un total de <b>${d.total_socios || 0}</b> socios activos.`
+            : ((d.insertados || 0) === 0 && (d.omitidos || 0) > 0
+              ? `Los <b>${d.total_socios || 0}</b> socios activos ya tenían la cuota del periodo. No se generó ninguna deuda nueva.`
+              : `Se registraron <b>${d.insertados || 0}</b> cuotas administrativas de un total de <b>${d.total_socios || 0}</b> socios activos.`)
               + (d.omitidos ? `<br><span style="color:#64748b;">Omitidas (ya existían): <b>${d.omitidos}</b></span>` : '')
               + (d.fallidos ? `<br><span style="color:#dc2626;">Con error: <b>${d.fallidos}</b></span>` : ''),
-          icon: d.fallidos ? 'warning' : 'success',
+          icon: res.ya_existia || (d.insertados === 0 && !d.fallidos) ? 'info' : (d.fallidos ? 'warning' : 'success'),
           confirmButtonColor: '#2563eb',
         });
         setShowGenerarModal(false);
         loadData();
+        cargarEstadoPeriodo(mesGen, anioGen);
       } else {
         dialog.fire({ title: 'Error', text: res.message || 'No se pudo generar la cuota', icon: 'error' });
       }
@@ -300,6 +362,50 @@ export const CuotaAdminPage = () => {
     }
   };
 
+  // ── Eliminar definitivamente (solo Super Administrador) ──────
+  const handleEliminar = async (item) => {
+    const { value: motivo } = await dialog.fire({
+      title: '¿Eliminar el cargo definitivamente?',
+      html: `<div style="text-align:left;font-size:13px">
+        <p>Se eliminará <b>${item.concepto}</b> de <b>${item.socio_nombre || 'el socio'}</b> (Bus ${item.disco_buses || '-'}) por <b>${formatCurrency(item.valor_original)}</b>.</p>
+        <ul style="margin:8px 0 0 16px;padding:0">
+          <li>Se quitarán sus retenciones de <b>todos los despachos</b> y se recalculará lo retenido.</li>
+          <li>Se anularán las promesas de pago ligadas.</li>
+          <li>No volverá a generarse en el despacho del periodo.</li>
+        </ul>
+      </div>`,
+      input: 'textarea',
+      inputPlaceholder: 'Motivo de la eliminación (obligatorio)...',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'Sí, eliminar',
+      cancelButtonText: 'Cancelar',
+      inputValidator: (value) => {
+        if (!value || value.trim().length < 5) return 'Ingrese un motivo de al menos 5 caracteres';
+      },
+    });
+
+    if (!motivo) return;
+
+    try {
+      const res = await cobrosService.eliminarCargo({
+        id_deuda: item.id_deuda,
+        fuente: item.fuente || 'deuda',
+        motivo: motivo.trim(),
+      });
+      if (res.success) {
+        toast.success(res.message || 'Cargo eliminado correctamente');
+        loadData();
+      } else {
+        toast.error(res.message || 'Error al eliminar el cargo');
+      }
+    } catch {
+      toast.error('Error al eliminar el cargo');
+    }
+  };
+
   // ── Registrar Pago Manual ────────────────────────────────────
   const handleAbrirPago = (item) => {
     setCuotaSeleccionada(item);
@@ -337,6 +443,14 @@ export const CuotaAdminPage = () => {
         );
     }
   };
+
+  const bloquearGeneracion = generando
+    || !valorGen
+    || estadoPeriodo.loading
+    || !estadoPeriodo.resumen
+    || (modoGen === 'individual'
+      ? (!socioGen || !!socioEstado?.ya_generada)
+      : pendientesPeriodo.length === 0);
 
   return (
     <div className="flex flex-col h-full bg-slate-50/50 overflow-hidden font-sans">
@@ -622,7 +736,23 @@ export const CuotaAdminPage = () => {
                               </button>
                             </>
                           )}
-                          {(item.estado === 'pagado' || item.estado === 'anulado') && (
+
+                          {/* Eliminar definitivamente: exclusivo del Super Administrador */}
+                          {esSuperAdmin && item.estado !== 'anulado' && (
+                            <button
+                              type="button"
+                              onClick={() => handleEliminar(item)}
+                              className="w-7 h-7 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 border border-rose-700 rounded-lg flex items-center justify-center transition-all shadow-xs active:scale-95"
+                              title="Eliminar definitivamente el cargo y sus retenciones en despachos (Super Administrador)"
+                            >
+                              <i className="fas fa-eraser text-[10px]" />
+                            </button>
+                          )}
+
+                          {item.estado === 'anulado' && (
+                            <span className="text-slate-300 text-xs">—</span>
+                          )}
+                          {item.estado === 'pagado' && !esSuperAdmin && (
                             <span className="text-slate-300 text-xs">—</span>
                           )}
                         </div>
@@ -701,7 +831,9 @@ export const CuotaAdminPage = () => {
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-800">Generar Cuota Administrativa</h3>
                   <p className="text-[11px] text-slate-500 font-medium">
-                    {modoGen === 'individual' ? 'Emisión de cuota para un socio específico' : 'Emisión masiva de deudas a todos los socios activos'}
+                    {modoGen === 'individual'
+                      ? 'Emisión de cuota para un socio específico'
+                      : 'Emisión masiva para los socios activos sin cuota del periodo'}
                   </p>
                 </div>
               </div>
@@ -739,6 +871,35 @@ export const CuotaAdminPage = () => {
                 </button>
               </div>
 
+              {/* Estado del periodo seleccionado */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                {estadoPeriodo.loading ? (
+                  <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+                    <i className="fas fa-spinner fa-spin text-blue-600" />
+                    Consultando cuotas de {mesGenLabel} {anioGen}...
+                  </div>
+                ) : estadoPeriodo.error ? (
+                  <p className="text-xs text-rose-600 font-medium">
+                    <i className="fas fa-exclamation-triangle mr-1.5" />{estadoPeriodo.error}
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-700">
+                      <i className="fas fa-calendar-day text-slate-400 mr-1.5" />
+                      {mesGenLabel} {anioGen}
+                    </span>
+                    <span className="flex items-center gap-3 font-bold">
+                      <span className="text-emerald-700">
+                        <i className="fas fa-check-circle mr-1" />{estadoPeriodo.resumen?.generadas ?? 0} con cuota
+                      </span>
+                      <span className="text-amber-700">
+                        <i className="fas fa-hourglass-half mr-1" />{estadoPeriodo.resumen?.pendientes ?? 0} pendientes
+                      </span>
+                    </span>
+                  </div>
+                )}
+              </div>
+
               {modoGen === 'individual' ? (
                 <div className="space-y-3">
                   <div>
@@ -773,6 +934,7 @@ export const CuotaAdminPage = () => {
                             {s.socio_nombre || `Socio ${s.id_socio}`}
                             {s.socio_cedula ? ` · ${s.socio_cedula}` : ''}
                             {s.discos ? ` · Bus ${s.discos}` : ''}
+                            {estadoPorSocio.get(String(s.id_socio))?.ya_generada ? ' · Ya tiene cuota' : ''}
                           </option>
                         ))}
                       </select>
@@ -788,19 +950,97 @@ export const CuotaAdminPage = () => {
                     </div>
                   )}
 
-                  <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
-                    <p className="text-xs text-amber-800 font-medium leading-relaxed">
-                      <i className="fas fa-info-circle text-amber-600 mr-1.5" />
-                      Se generará <b>una sola cuota</b> para el socio en el periodo seleccionado. Si ya existe una cuota de ese periodo, se omitirá.
-                    </p>
-                  </div>
+                  {socioSeleccionado && socioEstado?.ya_generada ? (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-2">
+                      <p className="text-xs font-bold text-amber-900">
+                        <i className="fas fa-info-circle text-amber-600 mr-1.5" />
+                        Ya tiene la cuota de {mesGenLabel} {anioGen}
+                      </p>
+                      <p className="text-xs text-amber-800">
+                        Estado: <b className="uppercase">{socioEstado.cuota?.estado || '-'}</b>
+                        {' · '}Valor: <b>{formatCurrency(socioEstado.cuota?.valor_original)}</b>
+                        {' · '}Saldo: <b>{formatCurrency(socioEstado.cuota?.saldo_pendiente)}</b>
+                      </p>
+                      {parseFloat(socioEstado.cuota?.saldo_pendiente || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowGenerarModal(false);
+                            setCuotaSeleccionada({
+                              id_deuda: socioEstado.cuota.id_deuda,
+                              socio_nombre: socioSeleccionado.socio_nombre,
+                              disco_buses: socioEstado.cuota.disco_buses || socioSeleccionado.discos,
+                              concepto: socioEstado.cuota.concepto,
+                              valor_original: socioEstado.cuota.valor_original,
+                              valor_pagado: socioEstado.cuota.valor_pagado,
+                              saldo_pendiente: socioEstado.cuota.saldo_pendiente,
+                              estado: socioEstado.cuota.estado,
+                            });
+                          }}
+                          className="w-full h-8 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg flex items-center justify-center gap-1.5 transition-all"
+                        >
+                          <i className="fas fa-hand-holding-usd text-[11px]" />
+                          Registrar pago de esta cuota
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
+                      <p className="text-xs text-amber-800 font-medium leading-relaxed">
+                        <i className="fas fa-info-circle text-amber-600 mr-1.5" />
+                        Se generará <b>una sola cuota</b> para el socio en el periodo seleccionado.
+                      </p>
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-3.5">
-                  <p className="text-xs text-blue-800 font-medium leading-relaxed">
-                    <i className="fas fa-info-circle text-blue-600 mr-1.5" />
-                    Se generará una cuota administrativa para <b>todos los socios con buses operativos</b>. La deuda se descontará automáticamente en los despachos de viaje.
-                  </p>
+                <div className="space-y-2.5">
+                  <div className={`border rounded-xl p-3.5 ${pendientesPeriodo.length === 0 && !estadoPeriodo.loading
+                    ? 'bg-emerald-50/60 border-emerald-200'
+                    : 'bg-blue-50/60 border-blue-100'}`}>
+                    {estadoPeriodo.loading ? (
+                      <p className="text-xs text-slate-500 font-medium flex items-center gap-2">
+                        <i className="fas fa-spinner fa-spin text-blue-600" />
+                        Verificando socios pendientes...
+                      </p>
+                    ) : pendientesPeriodo.length === 0 ? (
+                      <p className="text-xs text-emerald-800 font-medium leading-relaxed">
+                        <i className="fas fa-check-circle text-emerald-600 mr-1.5" />
+                        Todos los socios activos ya tienen la cuota de <b>{mesGenLabel} {anioGen}</b>. No hay nada por generar.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-blue-800 font-medium leading-relaxed">
+                        <i className="fas fa-info-circle text-blue-600 mr-1.5" />
+                        Se generará la cuota a <b>{pendientesPeriodo.length}</b> socio(s) que aún no la tienen.
+                        {estadoPeriodo.resumen?.generadas
+                          ? ` Los otros ${estadoPeriodo.resumen.generadas} ya la tienen y se omitirán.`
+                          : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  {!estadoPeriodo.loading && pendientesPeriodo.length > 0 && (
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <div className="bg-slate-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        Pendientes de {mesGenLabel} {anioGen}
+                      </div>
+                      <ul className="max-h-28 overflow-y-auto divide-y divide-slate-100">
+                        {pendientesPeriodo.slice(0, 20).map((s) => (
+                          <li key={s.id_socio} className="px-3 py-1.5 text-xs text-slate-700 flex items-center justify-between gap-2">
+                            <span className="truncate font-semibold">{s.socio_nombre || `Socio ${s.id_socio}`}</span>
+                            <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                              {s.discos ? `Bus ${s.discos}` : '-'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {pendientesPeriodo.length > 20 && (
+                        <p className="px-3 py-1.5 text-[10px] text-slate-500 bg-slate-50 border-t border-slate-100">
+                          y {pendientesPeriodo.length - 20} socio(s) más...
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -864,7 +1104,7 @@ export const CuotaAdminPage = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={generando || !valorGen || (modoGen === 'individual' && !socioGen)}
+                  disabled={bloquearGeneracion}
                   className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5"
                 >
                   {generando ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-play" />}

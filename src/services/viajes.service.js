@@ -76,9 +76,20 @@ const ViajesService = {
   changeBusTrip: async ({ id_viaje, id_bus, id_chofer, id_auxiliar }) => {
     try {
       const response = await api.post('/viajes/cambiarBusViaje', { id_viaje, id_bus, id_chofer, id_auxiliar });
-      return { success: true, data: response.data };
+      // El backend responde 200 con `success: false` cuando rechaza el cambio
+      // (p. ej. el bus nuevo no tiene capacidad). Hay que respetar ese flag.
+      const payload = response.data || {};
+      return {
+        success: payload.success !== false,
+        message: payload.message || payload.error || '',
+        data: payload.data ?? payload,
+      };
     } catch (error) {
-      return { success: false, message: error.response?.data?.message || 'Error al actualizar bus' };
+      const payload = error.response?.data;
+      return {
+        success: false,
+        message: payload?.message || payload?.error || 'Error al actualizar bus',
+      };
     }
   },
 

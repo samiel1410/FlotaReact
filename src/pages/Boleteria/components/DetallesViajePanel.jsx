@@ -60,7 +60,7 @@ export const DetallesViajePanel = ({
             <option value="">Seleccione...</option>
             {viajesDisponibles.map((v, idx) => (
               <option key={v?.id_viajes ?? `viaje-opt-${idx}`} value={v.id_viajes}>
-                {`${v.nombre_rutas || v.nombre_aux || `Viaje ${v.id_viajes}`} - ${v.hora_origen_salida ? v.hora_origen_salida.substring(0, 5) : v.hora || v.hora_salida} - Bus ${v.bus_disco || v.bus_codigo}${v.es_viaje_extra === 1 ? ' ⭐ EXTRA' : ''}`}
+                {`${v.nombre_aux || v.nombre_rutas || `Viaje ${v.id_viajes}`} - ${v.hora_origen_salida ? v.hora_origen_salida.substring(0, 5) : v.hora || v.hora_salida} - Bus ${v.bus_disco || v.bus_codigo}${v.es_viaje_extra === 1 ? ' ⭐ EXTRA' : ''}`}
               </option>
             ))}
           </select>
