@@ -12,6 +12,7 @@ ob_start();
 require_once 'library/tcpdf.php';
 require_once "db.php";
 require_once "pdf_utils.php";
+require_once __DIR__ . "/tipos_cobro_caja_boleteria.php";
 
 date_default_timezone_set('America/Guayaquil');
 
@@ -224,6 +225,12 @@ try {
         }
     }
 
+    // ─── TIPOS DE COBRO RETENIDOS ────────────────────────────────────────────
+    // Mismo desglose por concepto de los despachos impresos arriba.
+    $tipos_cobro = tiposCobroPorDespachos($conn, array_map(function ($d) {
+        return (int)$d['id_despacho_viaje'];
+    }, $despachos));
+
     $conn->close();
 
     // ─── CONFIGURACIÓN DE PÁGINA TCPDF NATIVA ────────────────────────────────
@@ -231,7 +238,7 @@ try {
     $margen = ($anchoPapel <= 60) ? 2.5 : 4.0;
     $anchoUtil = $anchoPapel - ($margen * 2);
 
-    $totalItems = count($egresos_ingresos) + count($despachos);
+    $totalItems = count($egresos_ingresos) + count($despachos) + count($tipos_cobro);
     $altoEstimado = max(200, 140 + ($totalItems * 4.5));
 
     $pdf = new TCPDF('P', 'mm', array($anchoPapel, $altoEstimado), true, 'UTF-8', false);
@@ -356,6 +363,22 @@ try {
         $pdf->SetFont('helvetica', 'B', 7.5);
         $pdf->Cell($wDesp, 4, 'TOTAL RETENIDO:', 'T', 0, 'L');
         $pdf->Cell($wRet, 4, '$' . number_format($total_retenido_desp, 2), 'T', 1, 'R');
+        $pdf->Ln(1.5);
+    }
+
+    // ─── 4.c TIPOS DE COBRO ──────────────────────────────────────────────────
+    if (count($tipos_cobro) > 0) {
+        $pdf->SetFont('helvetica', 'B', 8.5);
+        $pdf->Cell($anchoUtil, 4.2, 'TIPOS DE COBRO', 0, 1, 'C');
+
+        tiposCobroRenderTabla($pdf, $tipos_cobro, $anchoUtil, [
+            'titulo'        => 'TIPO DE COBRO',
+            'fuente'        => 7,
+            'alto'          => 3.6,
+            'conDespachos'  => false,
+            'totalEtiqueta' => 'TOTAL:',
+            'sinDatos'      => 'Sin tipos de cobro',
+        ]);
         $pdf->Ln(1.5);
     }
 

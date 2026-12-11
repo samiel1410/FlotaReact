@@ -12,6 +12,7 @@ ob_start();
 require_once 'library/tcpdf.php';
 require_once "db.php";
 require_once "pdf_utils.php";
+require_once __DIR__ . "/tipos_cobro_caja_boleteria.php";
 
 date_default_timezone_set('America/Guayaquil');
 
@@ -179,6 +180,13 @@ try {
         mysqli_free_result($recDesp);
     }
 
+    // ─── TIPOS DE COBRO RETENIDOS EN LOS DESPACHOS LISTADOS ──────────────────
+    // El desglose usa exactamente los mismos despachos de la tabla anterior,
+    // así los conceptos siempre cuadran con el "Retenido" que se imprime.
+    $tipos_cobro = tiposCobroPorDespachos($conn, array_map(function ($d) {
+        return (int)$d['id_despacho_viaje'];
+    }, $despachos));
+
     // ─── BONOS DEL OFICINISTA (período de la caja) ───────────────────────────
     // Mismo período apertura -> cierre: el turno nocturno emite bonos después
     // de la medianoche que también son egresos de esta caja.
@@ -239,8 +247,10 @@ try {
     // contenido del documento (p. ej. al pasar el cierre a período 24 h).
     $datosHash = md5(json_encode([
         'v2-periodo-caja',
+        'v3-tipos-cobro',
         $id_caja, $oficinista, $apertura_dt, $cierre_dt, count($despachos), $tot_facturado, $tot_retenido,
         $tot_cuota, $tot_multas, $tot_otros, $tot_devolucion, $tot_bonos, $tot_ingresos, $tot_egresos,
+        md5(json_encode($tipos_cobro)),
         (string)$caja['estado_caja'], (string)$fecha_cierre
     ]));
     $cachePdfFile = $pdfCacheDir . 'cierre_bol_' . $id_caja . '_' . $datosHash . '.pdf';
@@ -357,6 +367,20 @@ try {
     $pdf->Cell($c[7], 6, '$' . number_format($tot_multas, 2), 1, 0, 'R', true);
     $pdf->Cell($c[8], 6, '$' . number_format($tot_otros, 2), 1, 0, 'R', true);
     $pdf->Cell($c[9], 6, '$' . number_format($tot_retenido, 2), 1, 1, 'R', true);
+    $pdf->Ln(4);
+
+    // ── TABLA: TIPOS DE COBRO RETENIDOS ──────────────────────────────────────
+    $pdf->SetFont('helvetica', 'B', 9);
+    $pdf->Cell($anchoUtil, 5.5, 'TIPOS DE COBRO RETENIDOS', 0, 1, 'L');
+    $pdf->Ln(0.5);
+
+    tiposCobroRenderTabla($pdf, $tipos_cobro, $anchoUtil, [
+        'titulo'        => 'TIPO DE COBRO',
+        'fuente'        => 7.5,
+        'alto'          => 5,
+        'totalEtiqueta' => 'TOTAL RETENIDO POR TIPOS DE COBRO:',
+        'sinDatos'      => 'Sin tipos de cobro retenidos en el período',
+    ]);
     $pdf->Ln(4);
 
     // ── TABLA: EGRESOS POR BONOS ─────────────────────────────────────────────

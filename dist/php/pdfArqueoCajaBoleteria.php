@@ -12,6 +12,7 @@ ob_start();
 require_once 'library/tcpdf.php';
 require_once "db.php";
 require_once "pdf_utils.php";
+require_once __DIR__ . "/tipos_cobro_caja_boleteria.php";
 
 date_default_timezone_set('America/Guayaquil');
 
@@ -158,6 +159,11 @@ try {
     while ($r = mysqli_fetch_assoc($resultEgresos)) {
         $egresosRows[] = $r;
     }
+
+    // TIPOS DE COBRO RETENIDOS: conceptos que el motor de retenciones aplicó en
+    // los despachos de esta caja (cuota administrativa, accidentes, multas...).
+    $tipos_cobro = tiposCobroCajaBoleteria($conn, $id_caja, $caja);
+
     $conn->close();
 
     // ─── INICIALIZACIÓN TCPDF NATIVO ──────────────────────────────────────────
@@ -351,6 +357,18 @@ try {
             $pdf->Cell(25, 3.8, '$ ' . number_format((float)$egr['monto_caja_detalle'], 2, '.', '') . ' ', 1, 1, 'R');
         }
     }
+    $pdf->Ln(2);
+
+    // ─── SECCIÓN 2.b: TIPOS DE COBRO RETENIDOS ───────────────────────────────
+    $pdf->SetFont('helvetica', 'B', 7.5);
+    $pdf->Cell($anchoUtil, 4, 'Resumen Tipos de Cobro', 0, 1, 'L');
+    tiposCobroRenderTabla($pdf, $tipos_cobro, $anchoUtil, [
+        'titulo'        => 'TIPO DE COBRO',
+        'fuente'        => 6.5,
+        'alto'          => 3.8,
+        'totalEtiqueta' => 'TOTAL RETENIDO:',
+        'sinDatos'      => 'Sin tipos de cobro retenidos en el período',
+    ]);
     $pdf->Ln(2);
 
     // ─── SECCIÓN 3: EFECTIVO CIERRE ──────────────────────────────────────────
