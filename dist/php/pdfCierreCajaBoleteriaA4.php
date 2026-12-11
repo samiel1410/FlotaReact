@@ -180,12 +180,11 @@ try {
         mysqli_free_result($recDesp);
     }
 
-    // ─── TIPOS DE COBRO RETENIDOS EN LOS DESPACHOS LISTADOS ──────────────────
-    // El desglose usa exactamente los mismos despachos de la tabla anterior,
-    // así los conceptos siempre cuadran con el "Retenido" que se imprime.
-    $tipos_cobro = tiposCobroPorDespachos($conn, array_map(function ($d) {
-        return (int)$d['id_despacho_viaje'];
-    }, $despachos));
+    // ─── TIPOS DE COBRO RETENIDOS EN EL PERÍODO ──────────────────────────────
+    // Misma regla que saldoCajaBoleteria: despachos del oficinista dueño de la
+    // caja, dentro de apertura -> cierre y de viajes con boletos vendidos en
+    // ESTA caja. Así el desglose cuadra con lo que realmente se le retiene.
+    $tipos_cobro = tiposCobroCajaBoleteria($conn, $id_caja, $caja);
 
     // ─── BONOS DEL OFICINISTA (período de la caja) ───────────────────────────
     // Mismo período apertura -> cierre: el turno nocturno emite bonos después

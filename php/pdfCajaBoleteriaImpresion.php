@@ -226,10 +226,9 @@ try {
     }
 
     // ─── TIPOS DE COBRO RETENIDOS ────────────────────────────────────────────
-    // Mismo desglose por concepto de los despachos impresos arriba.
-    $tipos_cobro = tiposCobroPorDespachos($conn, array_map(function ($d) {
-        return (int)$d['id_despacho_viaje'];
-    }, $despachos));
+    // Misma regla que el retenido que se imprime arriba: despachos del
+    // oficinista de la caja, en el período y de viajes con boletos de esta caja.
+    $tipos_cobro = tiposCobroCajaBoleteria($conn, $id_caja, $vals_caja);
 
     $conn->close();
 
