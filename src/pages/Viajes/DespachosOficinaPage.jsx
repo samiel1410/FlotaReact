@@ -5,6 +5,7 @@ import ViajesService from '../../services/viajes.service';
 import { useAuth } from '../../context/AuthContext';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { DateRangePicker } from '../../components/common/DateRangePicker';
+import { buildPdfUrl } from '../../utils/pdfUrlUtils';
 
 const inputCls = 'w-full h-9 px-3 text-xs font-semibold border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none bg-white';
 const labelCls = 'block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1';
@@ -80,6 +81,24 @@ export const DespachosOficinaPage = () => {
     };
     loadCombos();
   }, [isAdmin]);
+
+  // ── Reporte imprimible (PDF) con los filtros aplicados ───────
+  const imprimirReporte = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set('fecha_inicio', aplicados.fecha_inicio || today);
+    params.set('fecha_fin', aplicados.fecha_fin || aplicados.fecha_inicio || today);
+    if (aplicados.id_bus) params.set('id_bus', aplicados.id_bus);
+    if (aplicados.q) params.set('q', aplicados.q);
+    if (isAdmin) {
+      if (aplicados.id_sucursal) params.set('id_sucursal', aplicados.id_sucursal);
+    } else {
+      // Los perfiles sin alcance global solo imprimen sus propios despachos.
+      const idUsuario = user?.id_usuario_original || user?.id_usuario || user?.id || '';
+      params.set('solo_propios', '1');
+      if (idUsuario) params.set('id_usuario', String(idUsuario));
+    }
+    window.open(buildPdfUrl(`/php/pdfDespachosOficina.php?${params.toString()}`), '_blank', 'noopener');
+  }, [aplicados, isAdmin, today, user]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -256,8 +275,17 @@ export const DespachosOficinaPage = () => {
                 type="button"
                 onClick={handleLimpiar}
                 className="h-9 px-3 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-black rounded-lg transition-all flex items-center justify-center gap-1.5 uppercase tracking-widest"
+                title="Limpiar filtros"
               >
                 <i className="fas fa-eraser text-xs"></i>
+              </button>
+              <button
+                type="button"
+                onClick={imprimirReporte}
+                className="h-9 px-3 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black rounded-lg transition-all flex items-center justify-center gap-1.5 uppercase tracking-widest"
+                title="Imprimir el reporte de despachos con los filtros aplicados"
+              >
+                <i className="fas fa-print text-xs"></i> IMPRIMIR
               </button>
             </div>
           </div>

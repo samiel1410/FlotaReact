@@ -226,6 +226,9 @@ export const CuotaAdminPage = () => {
       if (idSucursal) {
         params.id_sucursal = idSucursal;
       }
+      if (filtroConcepto) {
+        params.id_concepto_cuota = filtroConcepto;
+      }
 
       const res = await cobrosService.listarDeudas(params);
       if (res.success) {
@@ -248,7 +251,7 @@ export const CuotaAdminPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, filtroEstado, fechaDesde, fechaHasta, idSucursal]);
+  }, [page, pageSize, filtroEstado, fechaDesde, fechaHasta, idSucursal, filtroConcepto]);
 
   useEffect(() => {
     loadData();
@@ -261,8 +264,9 @@ export const CuotaAdminPage = () => {
     if (fechaDesde) params.set('fecha_desde', fechaDesde);
     if (fechaHasta) params.set('fecha_hasta', fechaHasta);
     if (filtroEstado && filtroEstado !== 'todos') params.set('estado', filtroEstado);
+    if (filtroConcepto) params.set('id_concepto_cuota', filtroConcepto);
     window.open(buildPdfUrl(`/php/pdfCuotasAdministrativas.php?${params.toString()}`), '_blank', 'noopener');
-  }, [idSucursal, fechaDesde, fechaHasta, filtroEstado]);
+  }, [idSucursal, fechaDesde, fechaHasta, filtroEstado, filtroConcepto]);
 
   // ── Filtrado rápido en memoria por texto y exclusión estricta ──
   const filteredData = useMemo(() => {
@@ -603,7 +607,7 @@ export const CuotaAdminPage = () => {
         </div>
 
         {/* ── Fila 2: filtros ── */}
-        <div className="bg-slate-50/80 px-6 py-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <div className="bg-slate-50/80 px-6 py-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 items-end">
           {/* 0. Oficina / Agencia / Sucursal */}
           <div className="w-full">
             <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
@@ -661,6 +665,23 @@ export const CuotaAdminPage = () => {
             </select>
           </div>
 
+          {/* 2b. Concepto (categoría de la cuota) */}
+          <div className="w-full">
+            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              Concepto
+            </label>
+            <select
+              value={filtroConcepto}
+              onChange={(e) => { setFiltroConcepto(e.target.value); setPage(1); }}
+              className="w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 font-semibold"
+            >
+              <option value="">Todos los conceptos</option>
+              {conceptosActivos.map((c) => (
+                <option key={c.id_concepto_cuota} value={c.id_concepto_cuota}>{c.nombre_concepto}</option>
+              ))}
+            </select>
+          </div>
+
           {/* 3. Buscador por Texto */}
           <div className="w-full">
             <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
@@ -688,6 +709,7 @@ export const CuotaAdminPage = () => {
                 setFiltroEstado('todos');
                 setSearchTerm('');
                 setIdSucursal('');
+                setFiltroConcepto('');
                 setPage(1);
               }}
               className="h-9 w-full text-xs font-bold text-slate-600 bg-white hover:bg-slate-100 rounded-xl border border-slate-200 transition-all flex items-center justify-center gap-1.5 shadow-xs"
@@ -802,18 +824,11 @@ export const CuotaAdminPage = () => {
                         <div className="truncate max-w-[240px]" title={item.concepto}>
                           {item.concepto || 'Cuota administrativa'}
                         </div>
-                        {Array.isArray(item.conceptos) && item.conceptos.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {item.conceptos.map((c, i) => (
-                              <span
-                                key={`${item.id_deuda}-c-${i}`}
-                                className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                title={`${c.nombre_concepto}: ${formatCurrency(c.valor)}`}
-                              >
-                                {c.nombre_concepto} {formatCurrency(c.valor)}
-                              </span>
-                            ))}
-                          </div>
+                        {item.concepto_categoria && (
+                          <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 mt-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <i className="fas fa-tag text-[8px]" />
+                            {item.concepto_categoria}
+                          </span>
                         )}
                         {item.observacion && (
                           <span className="text-[10px] text-slate-400 block truncate max-w-[240px]" title={item.observacion}>
@@ -1286,15 +1301,12 @@ export const CuotaAdminPage = () => {
           onClose={() => setShowConceptosModal(false)}
           onSaved={async () => {
             const res = await cargarConceptos();
-            // Un concepto eliminado deja de estar seleccionable
-            setConceptosSel((prev) => {
-              const vigentes = new Set((res.data || []).map((c) => String(c.id_concepto_cuota)));
-              const copia = {};
-              Object.entries(prev).forEach(([id, valor]) => {
-                if (vigentes.has(String(id))) copia[id] = valor;
-              });
-              return copia;
-            });
+            // Si la categoría elegida se eliminó o desactivó, se limpia
+            const vigentes = new Set((res.data || [])
+              .filter((c) => c.activo !== false)
+              .map((c) => String(c.id_concepto_cuota)));
+            setConceptoSel((prev) => (prev && !vigentes.has(String(prev)) ? '' : prev));
+            setFiltroConcepto((prev) => (prev && !vigentes.has(String(prev)) ? '' : prev));
           }}
         />
       )}
