@@ -131,47 +131,63 @@ if (!function_exists('tiposCobroPorDespachos')) {
 
         // Solo se completa con las fuentes alternativas cuando el despacho no
         // tiene detalle; así no se duplica un mismo cobro.
-        $fueraDelDetalle = $hayDetalle
-            ? " AND NOT EXISTS (SELECT 1 FROM despacho_retencion_detalle dd
-                                 WHERE dd.id_despacho_viaje = __ALIAS__.id_despacho_viaje)"
-            : '';
+        $sinDetalle = function (string $columnaDespacho) use ($hayDetalle): string {
+            if (!$hayDetalle) {
+                return '';
+            }
+            return " AND NOT EXISTS (SELECT 1 FROM despacho_retencion_detalle dd
+                                      WHERE dd.id_despacho_viaje = $columnaDespacho)";
+        };
 
         $partes = [];
 
+        // Cada fuente se agrupa en una subconsulta para que el GROUP BY use
+        // columnas reales: así la consulta también corre con ONLY_FULL_GROUP_BY.
         if ($hayDetalle) {
             $partes[] = "
-                SELECT drd.id_despacho_viaje,
-                       COALESCE(NULLIF(TRIM(drd.concepto), ''), 'Retención') AS concepto,
-                       SUM(drd.monto_aplicado) AS monto
-                  FROM despacho_retencion_detalle drd
-                 WHERE drd.id_despacho_viaje IN ($listaIds)
-                 GROUP BY drd.id_despacho_viaje, concepto";
+                SELECT id_despacho_viaje, concepto, SUM(monto) AS monto
+                  FROM (
+                        SELECT drd.id_despacho_viaje,
+                               COALESCE(NULLIF(TRIM(drd.concepto), ''), 'Retención') AS concepto,
+                               drd.monto_aplicado AS monto
+                          FROM despacho_retencion_detalle drd
+                         WHERE drd.id_despacho_viaje IN ($listaIds)
+                       ) p
+                 GROUP BY id_despacho_viaje, concepto";
         }
 
         if ($hayCobros) {
             $partes[] = "
-                SELECT dvr.id_fkdespacho_viaje AS id_despacho_viaje,
-                       COALESCE(NULLIF(TRIM(tc.nombre_tipo_cobros), ''), 'Cobro del bus') AS concepto,
-                       SUM(dvr.total_cobrado_despacho_viaje_retenciones) AS monto
-                  FROM despacho_viaje_reteciones dvr
-                  LEFT JOIN cobros c ON c.id_cobros = dvr.id_fkcobro_despacho_viaje_reteciones
-                  LEFT JOIN tipo_cobros tc ON tc.id_tipo_cobros = c.tipo_cobro
-                 WHERE dvr.id_fkdespacho_viaje IN ($listaIds)"
-                 . str_replace('__ALIAS__', 'dvr', $fueraDelDetalle) . "
-                 GROUP BY dvr.id_fkdespacho_viaje, concepto";
+                SELECT id_despacho_viaje, concepto, SUM(monto) AS monto
+                  FROM (
+                        SELECT dvr.id_fkdespacho_viaje AS id_despacho_viaje,
+                               COALESCE(NULLIF(TRIM(tc.nombre_tipo_cobros), ''), 'Cobro del bus') AS concepto,
+                               dvr.total_cobrado_despacho_viaje_retenciones AS monto
+                          FROM despacho_viaje_reteciones dvr
+                          LEFT JOIN cobros c ON c.id_cobros = dvr.id_fkcobro_despacho_viaje_reteciones
+                          LEFT JOIN tipo_cobros tc ON tc.id_tipo_cobros = c.tipo_cobro
+                         WHERE dvr.id_fkdespacho_viaje IN ($listaIds)"
+                         . $sinDetalle('dvr.id_fkdespacho_viaje') . "
+                       ) p
+                 GROUP BY id_despacho_viaje, concepto";
         }
 
         if ($hayLog) {
             $partes[] = "
-                SELECT drl.id_despacho_viaje,
-                       COALESCE(NULLIF(TRIM(d.concepto), ''), NULLIF(TRIM(td.nombre), ''), 'Retención') AS concepto,
-                       SUM(drl.monto_aplicado) AS monto
-                  FROM despacho_retencion_log drl
-                  LEFT JOIN deudas d ON d.id_deuda = drl.id_deuda
-                  LEFT JOIN tipo_deudas td ON td.id_tipo_deuda = COALESCE(drl.id_tipo_deuda, d.id_tipo_deuda)
-                 WHERE drl.id_despacho_viaje IN ($listaIds)"
-                 . str_replace('__ALIAS__', 'drl', $fueraDelDetalle) . "
-                 GROUP BY drl.id_despacho_viaje, concepto";
+                SELECT id_despacho_viaje, concepto, SUM(monto) AS monto
+                  FROM (
+                        SELECT drl.id_despacho_viaje,
+                               COALESCE(NULLIF(TRIM(d.concepto), ''),
+                                        NULLIF(TRIM(td.nombre), ''),
+                                        'Retención') AS concepto,
+                               drl.monto_aplicado AS monto
+                          FROM despacho_retencion_log drl
+                          LEFT JOIN deudas d ON d.id_deuda = drl.id_deuda
+                          LEFT JOIN tipo_deudas td ON td.id_tipo_deuda = COALESCE(drl.id_tipo_deuda, d.id_tipo_deuda)
+                         WHERE drl.id_despacho_viaje IN ($listaIds)"
+                         . $sinDetalle('drl.id_despacho_viaje') . "
+                       ) p
+                 GROUP BY id_despacho_viaje, concepto";
         }
 
         if (empty($partes)) {
