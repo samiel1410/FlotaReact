@@ -62,9 +62,10 @@ export const CuotaAdminPage = () => {
   const [sucursales, setSucursales] = useState([]);
   const [idSucursal, setIdSucursal] = useState('');
 
-  // ── Conceptos de la cuota administrativa ─────────────────────
+  // ── Conceptos (categorías) de la cuota administrativa ────────
   const [conceptos, setConceptos] = useState([]);
-  const [conceptosSel, setConceptosSel] = useState({}); // { [id_concepto_cuota]: valor }
+  const [conceptoSel, setConceptoSel] = useState('');
+  const [filtroConcepto, setFiltroConcepto] = useState('');
   const [showConceptosModal, setShowConceptosModal] = useState(false);
 
   // ── Modales ──────────────────────────────────────────────────
@@ -137,9 +138,12 @@ export const CuotaAdminPage = () => {
     const res = await cobrosService.listarConceptosCuotaAdmin();
     if (res.success) {
       setConceptos(res.data || []);
-      if (res.aviso) toast(res.aviso, { icon: '⚠️', duration: 6000 });
+      if (res.aviso) toast(res.aviso, { icon: '⚠️', duration: 8000 });
     } else {
-      toast.error(res.message || 'No se pudieron cargar los conceptos de la cuota');
+      // Si el servidor todavía no tiene el módulo desplegado no se interrumpe
+      // la pantalla: se trabaja con el valor manual de la cuota.
+      console.warn('Conceptos de la cuota no disponibles:', res.message);
+      setConceptos([]);
     }
     return res;
   }, []);
@@ -193,46 +197,15 @@ export const CuotaAdminPage = () => {
     [mesGen]
   );
 
-  // ── Conceptos seleccionados para la cuota ────────────────────
+  // ── Conceptos (categorías) disponibles ───────────────────────
   const conceptosActivos = useMemo(() => conceptos.filter((c) => c.activo !== false), [conceptos]);
 
-  const conceptosElegidos = useMemo(
-    () => conceptosActivos
-      .filter((c) => conceptosSel[c.id_concepto_cuota] !== undefined)
-      .map((c) => ({
-        id_concepto_cuota: c.id_concepto_cuota,
-        nombre_concepto: c.nombre_concepto,
-        valor: parseFloat(conceptosSel[c.id_concepto_cuota] || 0) || 0
-      }))
-      .filter((c) => c.valor > 0),
-    [conceptosActivos, conceptosSel]
+  const conceptoSelObj = useMemo(
+    () => conceptosActivos.find((c) => String(c.id_concepto_cuota) === String(conceptoSel)) || null,
+    [conceptosActivos, conceptoSel]
   );
 
-  const totalConceptos = useMemo(
-    () => Math.round(conceptosElegidos.reduce((t, c) => t + c.valor, 0) * 100) / 100,
-    [conceptosElegidos]
-  );
-
-  // Con conceptos marcados el valor de la cuota es la suma de los conceptos.
-  const valorCuotaFinal = conceptosElegidos.length > 0 ? totalConceptos : (parseFloat(valorGen) || 0);
-
-  const alternarConcepto = (concepto) => {
-    setConceptosSel((prev) => {
-      const copia = { ...prev };
-      if (copia[concepto.id_concepto_cuota] !== undefined) {
-        delete copia[concepto.id_concepto_cuota];
-      } else {
-        copia[concepto.id_concepto_cuota] = parseFloat(concepto.valor || 0).toFixed(2);
-      }
-      return copia;
-    });
-  };
-
-  const cambiarValorConcepto = (id, valor) => {
-    setConceptosSel((prev) => ({ ...prev, [id]: valor }));
-  };
-
-  const limpiarConceptos = () => setConceptosSel({});
+  const valorCuotaFinal = parseFloat(valorGen) || 0;
 
   // ── Cargar Listado de Cuotas ─────────────────────────────────
   const loadData = useCallback(async () => {
@@ -370,11 +343,7 @@ export const CuotaAdminPage = () => {
           ${detalleDestino}
           <b>Periodo:</b> ${mesObj?.label} ${anioGen}<br>
           <b>Valor:</b> $${valorCuotaFinal.toFixed(2)}<br>
-          ${conceptosElegidos.length > 0
-            ? `<b>Conceptos:</b><br>${conceptosElegidos
-                .map((c) => `&nbsp;&nbsp;• ${c.nombre_concepto}: $${c.valor.toFixed(2)}`)
-                .join('<br>')}<br>`
-            : ''}
+          ${conceptoSelObj ? `<b>Concepto:</b> ${conceptoSelObj.nombre_concepto}<br>` : ''}
         </div>
       `,
       icon: 'question',
@@ -394,8 +363,8 @@ export const CuotaAdminPage = () => {
         valor: valorCuotaFinal.toFixed(2),
         concepto: `Cuota administrativa ${mesObj?.label} ${anioGen}`,
       };
-      if (conceptosElegidos.length > 0) {
-        payload.conceptos = conceptosElegidos;
+      if (conceptoSel) {
+        payload.id_concepto_cuota = Number(conceptoSel);
       }
       if (esIndividual) payload.id_socio = socioSeleccionado.id_socio;
 
@@ -547,7 +516,7 @@ export const CuotaAdminPage = () => {
   };
 
   const bloquearGeneracion = generando
-    || !(valorCuotaFinal > 0)
+    || !(parseFloat(valorGen) > 0)
     || estadoPeriodo.loading
     || !estadoPeriodo.resumen
     || (modoGen === 'individual'
@@ -560,66 +529,67 @@ export const CuotaAdminPage = () => {
           HEADER SUPERIOR
       ═══════════════════════════════════════════════════════════ */}
       <header className="shrink-0 bg-white border-b border-slate-200 shadow-sm z-20">
-        <div className="flex flex-wrap items-center justify-between h-auto sm:h-16 px-6 py-3 sm:py-0 gap-3">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 border border-blue-200 flex items-center justify-center shadow-sm">
-              <i className="fas fa-calendar-check text-lg" />
+        {/* ── Fila 1: título + acciones ── */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 border border-blue-200 flex items-center justify-center shadow-sm">
+              <i className="fas fa-calendar-check text-base" />
             </div>
             <div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <h1 className="text-base font-extrabold text-slate-800 tracking-tight">
                   Cuotas Administrativas
                 </h1>
-                <span className="bg-blue-50 text-blue-700 text-xs font-bold px-2.5 py-0.5 rounded-full border border-blue-200">
+                <span className="bg-blue-50 text-blue-700 text-[11px] font-bold px-2 py-0.5 rounded-full border border-blue-200">
                   {total} registros
                 </span>
               </div>
-              <p className="text-xs text-slate-500 font-medium">
-                Emisión, consulta y control de recaudación de cuotas administrativas mensuales de socios
+              <p className="text-[11px] text-slate-500 font-medium">
+                Emisión, consulta y recaudación de cuotas administrativas de socios
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={loadData}
-              disabled={loading}
-              className="h-9 px-3 text-xs font-bold text-slate-600 hover:text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-xl border border-slate-200 transition-all flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
-              title="Actualizar tabla"
-            >
-              <i className={`fas fa-sync-alt ${loading ? 'fa-spin' : ''}`} />
-              <span>Refrescar</span>
-            </button>
+          <div className="flex items-center gap-2">
+            {/* Acciones secundarias agrupadas (solo iconos) */}
+            <div className="flex items-center gap-0.5 p-0.5 bg-slate-50 border border-slate-200 rounded-xl">
+              <button
+                type="button"
+                onClick={loadData}
+                disabled={loading}
+                className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-white transition-all flex items-center justify-center active:scale-95 disabled:opacity-50"
+                title="Actualizar tabla"
+              >
+                <i className={`fas fa-sync-alt text-xs ${loading ? 'fa-spin' : ''}`} />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => navigate('/promesas-pago')}
-              className="h-9 px-4 bg-white hover:bg-slate-50 text-blue-700 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm border border-blue-200 active:scale-95"
-            >
-              <i className="fas fa-calendar-check" />
-              <span>Promesas de Pago</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => navigate('/promesas-pago')}
+                className="w-8 h-8 rounded-lg text-blue-600 hover:text-blue-800 hover:bg-white transition-all flex items-center justify-center active:scale-95"
+                title="Promesas de pago"
+              >
+                <i className="fas fa-calendar-check text-xs" />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setShowConceptosModal(true)}
-              className="h-9 px-4 bg-white hover:bg-slate-50 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm border border-emerald-200 active:scale-95"
-              title="Crear y editar los conceptos que componen la cuota administrativa"
-            >
-              <i className="fas fa-list-check" />
-              <span>Conceptos</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setShowConceptosModal(true)}
+                className="w-8 h-8 rounded-lg text-emerald-600 hover:text-emerald-800 hover:bg-white transition-all flex items-center justify-center active:scale-95"
+                title="Conceptos de la cuota (crear y editar)"
+              >
+                <i className="fas fa-list-check text-xs" />
+              </button>
 
-            <button
-              type="button"
-              onClick={imprimirReporte}
-              className="h-9 px-4 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-sm border border-slate-200 active:scale-95"
-              title="Imprimir el reporte de cuotas de la oficina seleccionada"
-            >
-              <i className="fas fa-print" />
-              <span>Imprimir</span>
-            </button>
+              <button
+                type="button"
+                onClick={imprimirReporte}
+                className="w-8 h-8 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition-all flex items-center justify-center active:scale-95"
+                title="Imprimir reporte por oficina"
+              >
+                <i className="fas fa-print text-xs" />
+              </button>
+            </div>
 
             <button
               type="button"
@@ -632,8 +602,8 @@ export const CuotaAdminPage = () => {
           </div>
         </div>
 
-        {/* ── BARRA DE FILTROS INTEGRADA ── */}
-        <div className="bg-slate-50/80 px-6 py-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+        {/* ── Fila 2: filtros ── */}
+        <div className="bg-slate-50/80 px-6 py-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           {/* 0. Oficina / Agencia / Sucursal */}
           <div className="w-full">
             <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
@@ -1237,83 +1207,34 @@ export const CuotaAdminPage = () => {
                 </div>
               </div>
 
-              {/* ── Conceptos que componen la cuota ── */}
+              {/* ── Concepto (categoría) de la cuota ── */}
               <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60">
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-700">
-                    <i className="fas fa-list-check mr-1.5 text-emerald-600" />
-                    Conceptos de la cuota
+                    <i className="fas fa-tag mr-1.5 text-emerald-600" />
+                    Concepto de la cuota
                   </label>
-                  <div className="flex items-center gap-2">
-                    {conceptosElegidos.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={limpiarConceptos}
-                        className="text-[10px] font-bold text-slate-500 hover:text-rose-600"
-                      >
-                        Quitar todos
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setShowConceptosModal(true)}
-                      className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800"
-                    >
-                      <i className="fas fa-plus mr-1" />Nuevo concepto
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowConceptosModal(true)}
+                    className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800"
+                  >
+                    <i className="fas fa-plus mr-1" />Nuevo concepto
+                  </button>
                 </div>
-
-                {conceptosActivos.length === 0 ? (
-                  <p className="text-[11px] text-slate-500 italic">
-                    No hay conceptos creados. Use <b>Nuevo concepto</b> para agregarlos (por ejemplo: Cuota administrativa, Fondo de accidentes).
-                  </p>
-                ) : (
-                  <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
-                    {conceptosActivos.map((c) => {
-                      const marcado = conceptosSel[c.id_concepto_cuota] !== undefined;
-                      return (
-                        <div
-                          key={c.id_concepto_cuota}
-                          className={`flex items-center gap-2 px-2 py-1.5 rounded-lg border transition-all ${
-                            marcado ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-slate-200'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={marcado}
-                            onChange={() => alternarConcepto(c)}
-                            className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500/30"
-                          />
-                          <span className="flex-1 text-[11px] font-semibold text-slate-700 truncate" title={c.descripcion || c.nombre_concepto}>
-                            {c.nombre_concepto}
-                          </span>
-                          <div className="relative w-24 shrink-0">
-                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 font-bold">$</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              disabled={!marcado}
-                              value={marcado ? conceptosSel[c.id_concepto_cuota] : parseFloat(c.valor || 0).toFixed(2)}
-                              onChange={(e) => cambiarValorConcepto(c.id_concepto_cuota, e.target.value)}
-                              className="w-full h-7 pl-5 pr-1 text-[11px] font-mono font-bold text-right bg-white border border-slate-200 rounded-md disabled:bg-slate-100 disabled:text-slate-400 focus:ring-2 focus:ring-emerald-500/20"
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {conceptosElegidos.length > 0 && (
-                  <div className="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-slate-600">
-                      {conceptosElegidos.length} concepto(s) seleccionado(s)
-                    </span>
-                    <span className="font-mono font-black text-emerald-700">{formatCurrency(totalConceptos)}</span>
-                  </div>
-                )}
+                <select
+                  value={conceptoSel}
+                  onChange={(e) => setConceptoSel(e.target.value)}
+                  className="w-full h-9 px-3 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-slate-700"
+                >
+                  <option value="">Sin categoría (Cuota administrativa)</option>
+                  {conceptosActivos.map((c) => (
+                    <option key={c.id_concepto_cuota} value={c.id_concepto_cuota}>{c.nombre_concepto}</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Clasifica la cuota; el monto se escribe abajo.
+                </p>
               </div>
 
               <div>
@@ -1326,9 +1247,8 @@ export const CuotaAdminPage = () => {
                     type="number"
                     step="0.01"
                     min="0.01"
-                    value={conceptosElegidos.length > 0 ? totalConceptos.toFixed(2) : valorGen}
+                    value={valorGen}
                     onChange={(e) => setValorGen(e.target.value)}
-                    readOnly={conceptosElegidos.length > 0}
                     required
                     className="w-full h-10 pl-7 pr-3 text-sm bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-black font-mono text-slate-800"
                   />

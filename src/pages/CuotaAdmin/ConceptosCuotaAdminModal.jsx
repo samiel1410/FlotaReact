@@ -4,14 +4,12 @@ import Modal from '../../components/common/Modal';
 import { dialog } from '../../components/common/dialog/dialog';
 import { cobrosService } from '../../services/cobros.service';
 
-const formatCurrency = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
-
-const vacio = { id_concepto_cuota: 0, nombre_concepto: '', valor: '', descripcion: '' };
+const vacio = { id_concepto_cuota: 0, nombre_concepto: '', descripcion: '' };
 
 /**
- * Catálogo de conceptos que componen la cuota administrativa.
- * Cada concepto tiene un valor fijo que se puede ajustar al generar la cuota;
- * el total de la cuota es la suma de los conceptos seleccionados.
+ * Catálogo de conceptos (categorías) de la cuota administrativa.
+ * Son solo categorías: NO llevan valor. El monto de la cuota se digita al
+ * generarla y la categoría sirve para clasificarla y filtrarla.
  */
 export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) => {
   const [form, setForm] = useState(vacio);
@@ -21,13 +19,8 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
   const editando = Number(form.id_concepto_cuota) > 0;
   const activos = useMemo(() => conceptos.filter((c) => c.activo !== false), [conceptos]);
   const inactivos = useMemo(() => conceptos.filter((c) => c.activo === false), [conceptos]);
-  const totalCatalogo = useMemo(
-    () => activos.reduce((t, c) => t + parseFloat(c.valor || 0), 0),
-    [activos]
-  );
 
   const set = (campo, valor) => setForm((f) => ({ ...f, [campo]: valor }));
-
   const limpiar = () => setForm(vacio);
 
   const guardar = async (e) => {
@@ -36,17 +29,12 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
       toast.error('Escriba el nombre del concepto');
       return;
     }
-    if (!(parseFloat(form.valor) > 0)) {
-      toast.error('El valor del concepto debe ser mayor a 0');
-      return;
-    }
 
     setGuardando(true);
     try {
       const res = await cobrosService.guardarConceptoCuotaAdmin({
         id_concepto_cuota: form.id_concepto_cuota || undefined,
         nombre_concepto: form.nombre_concepto.trim(),
-        valor: parseFloat(form.valor),
         descripcion: form.descripcion.trim()
       });
       if (res.success) {
@@ -67,7 +55,6 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
     setForm({
       id_concepto_cuota: concepto.id_concepto_cuota,
       nombre_concepto: concepto.nombre_concepto || '',
-      valor: parseFloat(concepto.valor || 0).toFixed(2),
       descripcion: concepto.descripcion || ''
     });
   };
@@ -76,10 +63,10 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
     const confirm = await dialog.fire({
       title: '¿Eliminar el concepto?',
       html: `<div style="font-size:13px;line-height:1.6;text-align:left;">
-               Se eliminará <b>${concepto.nombre_concepto}</b> (${formatCurrency(concepto.valor)}).<br>
+               Se eliminará la categoría <b>${concepto.nombre_concepto}</b>.<br>
                ${concepto.usos > 0
-                 ? `Ya se usó en <b>${concepto.usos}</b> cuota(s), así que solo se <b>desactivará</b> para conservar el historial.`
-                 : 'Todavía no se ha usado en ninguna cuota.'}
+                 ? `Clasifica <b>${concepto.usos}</b> cuota(s), así que solo se <b>desactivará</b> para no perder el historial.`
+                 : 'Todavía no clasifica ninguna cuota.'}
              </div>`,
       icon: 'warning',
       showCancelButton: true,
@@ -113,7 +100,6 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
       const res = await cobrosService.guardarConceptoCuotaAdmin({
         id_concepto_cuota: concepto.id_concepto_cuota,
         nombre_concepto: concepto.nombre_concepto,
-        valor: parseFloat(concepto.valor || 0),
         descripcion: concepto.descripcion || '',
         activo: true
       });
@@ -129,22 +115,19 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
   };
 
   return (
-    <Modal isOpen onClose={onClose} title="Conceptos de la Cuota Administrativa" width="max-w-4xl">
+    <Modal isOpen onClose={onClose} title="Conceptos (categorías) de la Cuota Administrativa" width="max-w-4xl">
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
         {/* ── Catálogo ── */}
         <div className="lg:col-span-3">
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-xs font-black text-slate-700 uppercase tracking-wider">
-              Conceptos activos ({activos.length})
+              Categorías activas ({activos.length})
             </h4>
-            <span className="text-[11px] font-mono font-bold text-emerald-700">
-              Suma: {formatCurrency(totalCatalogo)}
-            </span>
           </div>
 
           {activos.length === 0 ? (
             <div className="border border-dashed border-slate-300 rounded-xl p-6 text-center">
-              <i className="fas fa-list-check text-2xl text-slate-300 mb-2" />
+              <i className="fas fa-tags text-2xl text-slate-300 mb-2" />
               <p className="text-xs text-slate-500">
                 Todavía no hay conceptos. Cree el primero con el formulario de la derecha.
               </p>
@@ -153,16 +136,16 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
             <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
               {activos.map((c) => (
                 <div key={c.id_concepto_cuota} className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50/70">
+                  <span className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                    <i className="fas fa-tag text-[10px]" />
+                  </span>
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-bold text-slate-700 truncate">{c.nombre_concepto}</p>
                     <p className="text-[10px] text-slate-400 truncate">
                       {c.descripcion || 'Sin descripción'}
-                      {c.usos > 0 ? ` · usado en ${c.usos} cuota(s)` : ''}
+                      {c.usos > 0 ? ` · ${c.usos} cuota(s)` : ''}
                     </p>
                   </div>
-                  <span className="text-xs font-mono font-black text-slate-700 shrink-0">
-                    {formatCurrency(c.valor)}
-                  </span>
                   <button
                     type="button"
                     onClick={() => editar(c)}
@@ -196,7 +179,6 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
                     <span className="flex-1 text-xs font-semibold text-slate-400 truncate line-through">
                       {c.nombre_concepto}
                     </span>
-                    <span className="text-xs font-mono text-slate-400">{formatCurrency(c.valor)}</span>
                     <button
                       type="button"
                       onClick={() => reactivar(c)}
@@ -212,8 +194,8 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
           )}
 
           <p className="mt-3 text-[11px] text-slate-500 leading-relaxed">
-            Al generar la cuota se seleccionan los conceptos aplicables y el total se calcula con su suma.
-            El valor de cada concepto se puede ajustar en ese momento sin modificar el catálogo.
+            Los conceptos son <b>categorías</b> de la cuota administrativa: no tienen valor propio.
+            Al generar la cuota se elige la categoría y el monto se digita como siempre.
           </p>
         </div>
 
@@ -233,27 +215,9 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
                 value={form.nombre_concepto}
                 onChange={(e) => set('nombre_concepto', e.target.value)}
                 maxLength={120}
-                placeholder="Ej: Fondo de accidentes"
+                placeholder="Ej: Cuota extraordinaria"
                 className="w-full h-9 px-3 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
-            </div>
-
-            <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                Valor ($) <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">$</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={form.valor}
-                  onChange={(e) => set('valor', e.target.value)}
-                  placeholder="0.00"
-                  className="w-full h-9 pl-7 pr-3 text-sm font-mono font-black bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
             </div>
 
             <div>
@@ -264,8 +228,8 @@ export const ConceptosCuotaAdminModal = ({ conceptos = [], onClose, onSaved }) =
                 value={form.descripcion}
                 onChange={(e) => set('descripcion', e.target.value)}
                 maxLength={255}
-                rows={2}
-                placeholder="Detalle opcional del concepto"
+                rows={3}
+                placeholder="Para qué se usa esta categoría"
                 className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-none"
               />
             </div>
