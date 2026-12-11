@@ -158,6 +158,18 @@ export const DespachoRetencionesModal = ({
     return [...mapa.values()].sort((a, b) => b.monto - a.monto);
   }, [conceptosRetencion]);
 
+  // Tipo de cobro por nombre: las retenciones ya aplicadas no conservan los
+  // flags del motor (bolsa_total / es_cuota_fija), así que se recuperan del
+  // desglose de conceptos para no etiquetar mal, por ejemplo, AGUAS.
+  const tipoCobroPorConcepto = React.useMemo(() => {
+    const mapa = new Map();
+    for (const c of conceptosTodos) {
+      const nombre = String(c.concepto || '').trim();
+      if (nombre && !mapa.has(nombre)) mapa.set(nombre, getTipoCobro(c));
+    }
+    return mapa;
+  }, [conceptosTodos]);
+
   // Ajustes autorizados del despacho (devolución de retención / egresos).
   const devolucionAjuste = parseFloat(valoresVista?.devolucion ?? valores?.devolucion ?? 0) || 0;
   const egresosAjuste = parseFloat(valoresVista?.egresos ?? valores?.egresos ?? 0) || 0;
@@ -852,7 +864,8 @@ export const DespachoRetencionesModal = ({
                       const montoCobrado = parseFloat(item.monto || 0);
                       const totalDeuda = montoCobrado + saldoRestante;
                       const fechaFmt = formatFecha(item.fecha);
-                      const tipoCobro = getTipoCobro(item);
+                      const tipoCobro = tipoCobroPorConcepto.get(String(item.nombre || '').trim())
+                        || getTipoCobro(item);
 
                       return (
                         <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
