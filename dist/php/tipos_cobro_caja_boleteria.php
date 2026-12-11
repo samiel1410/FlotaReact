@@ -279,22 +279,36 @@ if (!function_exists('tiposCobroRenderTabla')) {
         $pdf->Cell($wMonto, $alto + 1.4, 'MONTO', 1, 1, 'R', true);
 
         $pdf->SetFont('helvetica', '', max(6, $fuente - 0.5));
+
+        // Cell de TCPDF no recorta: si el concepto es más ancho que la celda
+        // se monta sobre el monto. Se recorta por ancho real, no por caracteres.
+        $recortar = function (string $texto, float $maxAncho) use ($pdf): string {
+            if ($maxAncho <= 1 || $pdf->GetStringWidth($texto) <= $maxAncho) {
+                return $texto;
+            }
+            $sufijo = '...';
+            $recorte = $texto;
+            while ($recorte !== '') {
+                $recorte = function_exists('mb_substr')
+                    ? mb_substr($recorte, 0, -1, 'UTF-8')
+                    : substr($recorte, 0, -1);
+                if ($pdf->GetStringWidth($recorte . $sufijo) <= $maxAncho) {
+                    return $recorte . $sufijo;
+                }
+            }
+            return '';
+        };
+
         if (empty($tipos)) {
             $pdf->Cell($anchoUtil, $alto, $sinDatos, 1, 1, 'C');
         } else {
-            $maxCaracteres = $conDespachos ? 60 : 32;
             foreach ($tipos as $tipo) {
                 $concepto = trim((string)($tipo['concepto'] ?? ''));
                 if ($concepto === '') {
                     $concepto = 'Retención';
                 }
+                $concepto = $recortar($concepto, $wConcepto - 2);
 
-            $largo = function_exists('mb_strlen') ? mb_strlen($concepto, 'UTF-8') : strlen($concepto);
-            if ($largo > $maxCaracteres) {
-                $concepto = (function_exists('mb_substr')
-                    ? mb_substr($concepto, 0, $maxCaracteres - 3, 'UTF-8')
-                    : substr($concepto, 0, $maxCaracteres - 3)) . '...';
-                }
                 $pdf->Cell($wConcepto, $alto, ' ' . $concepto, 1, 0, 'L');
                 if ($conDespachos) {
                     $pdf->Cell($wDesp, $alto, (string)(int)($tipo['despachos'] ?? 0), 1, 0, 'C');
@@ -305,7 +319,8 @@ if (!function_exists('tiposCobroRenderTabla')) {
 
         if ($mostrarTotal && !empty($tipos)) {
             $pdf->SetFont('helvetica', 'B', max(6, $fuente - 0.3));
-            $pdf->Cell($wConcepto, $alto + 1, ' ' . $totalEtiqueta, 1, 0, 'L', true);
+            $etiquetaTotal = $recortar($totalEtiqueta, $wConcepto - 2);
+            $pdf->Cell($wConcepto, $alto + 1, ' ' . $etiquetaTotal, 1, 0, 'L', true);
             if ($conDespachos) {
                 $pdf->Cell($wDesp, $alto + 1, '', 1, 0, 'C', true);
             }
