@@ -375,9 +375,10 @@ try {
 
     tiposCobroRenderTabla($pdf, $tipos_cobro, $anchoUtil, [
         'titulo'        => 'TIPO DE COBRO',
+        'subtitulo'     => 'Solo despachos con boletos vendidos en esta caja',
         'fuente'        => 7.5,
         'alto'          => 5,
-        'totalEtiqueta' => 'TOTAL RETENIDO POR TIPOS DE COBRO:',
+        'totalEtiqueta' => 'TOTAL RETENIDO DE ESTA CAJA:',
         'sinDatos'      => 'Sin tipos de cobro retenidos en el período',
     ]);
     $pdf->Ln(4);

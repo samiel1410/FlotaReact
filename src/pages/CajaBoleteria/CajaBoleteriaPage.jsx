@@ -141,7 +141,9 @@ export const CajaBoleteriaPage = () => {
         break;
       }
       case 'arqueo':
-        window.open(`/caja_boleteria/arqueoCajaPdf?id_caja=${row.id_caja}`, '_blank');
+        // El arqueo del backend devuelve HTML (no un PDF); el documento real lo
+        // genera este script TCPDF, que además imprime el desglose de tipos de cobro.
+        window.open(buildPdfUrl(`/php/pdfArqueoCajaBoleteria.php?id_caja=${row.id_caja}`), '_blank');
         break;
       case 'comprobantes':
         window.open(`/caja_boleteria/reportecomprobantefacturasxcaja?idcaja=${row.id_caja}`, '_blank');

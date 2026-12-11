@@ -42,3 +42,8 @@ tmp/*
 # Metadatos de macOS (AppleDouble) generados por unidades exFAT/FAT
 ._*
 .DS_Store
+
+# Temporales de sesión / vistas previas (no deben subirse con `git add .`)
+.tmp-*
+*.tmp
+.deploy.lock
