@@ -802,10 +802,10 @@ export const DespachoTripDetail = ({
                       {item.nombre}
                       {item.tope === 'TOTAL' && (
                         <span className="ml-1.5 text-[8px] font-black text-rose-600 bg-rose-50 border border-rose-200 px-1 py-0.5 rounded">
-                          100% boletos
+                          {item.esCuotaFija ? 'Cuota fija' : '100% boletos'}
                         </span>
                       )}
-                      {(item.tope === 'SOBRANTE' || item.esCuotaFija) && (
+                      {item.tope === 'SOBRANTE' && (
                         <span className="ml-1.5 text-[8px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-1 py-0.5 rounded">
                           Sobrante del %
                         </span>
@@ -820,10 +820,10 @@ export const DespachoTripDetail = ({
             </div>
           )}
 
-          {/* La promesa de pago vigente exime TODA la retención: sin este aviso
-              el oficinista ve el viaje sin descuentos y cree que falló el cobro. */}
-          {desgloseRetencion.items.length === 0
-            && (detailData?.valores?.promesa_vigente || detailData?.valores?.motivo_sin_retencion === 'PROMESA_VIGENTE') && (
+          {/* La promesa de pago es selectiva: cubre solo los conceptos
+              seleccionados. Las cuotas fijas y multas no incluidas se siguen
+              reteniendo; el aviso evita que el oficinista crea que falló el cobro. */}
+          {detailData?.valores?.promesa_vigente && (
             <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
               <div className="flex items-center gap-2">
                 <i className="fas fa-handshake-angle text-emerald-600 text-xs" />
@@ -832,8 +832,9 @@ export const DespachoTripDetail = ({
                 </span>
               </div>
               <p className="mt-1 text-[11px] text-emerald-900/80 font-semibold leading-snug">
-                Este bus tiene una promesa de pago activa: no se le retiene nada en este despacho
-                (ni cuota de accidentes, ni consorcio, ni cuota administrativa). Se entrega el 100% de la venta.
+                Este bus tiene una promesa de pago activa: se dejan de retener los conceptos que la promesa
+                cubre. Las cuotas fijas del despacho (accidentes, consorcio), las multas y las demás deudas
+                no incluidas se siguen descontando.
               </p>
             </div>
           )}

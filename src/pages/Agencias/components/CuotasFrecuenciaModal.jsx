@@ -111,28 +111,77 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
     });
   };
 
-  const toggleClave = (key, idRuta, hora) => {
+  const toggleRuta = (key, idRuta) => {
+    const actual = new Set(configs.get(key) || []);
+    const claveRuta = `${Number(idRuta)}:`;
+
+    // "Todas las horas" ya está activo: no se puede representar "ninguna"
+    // porque el modelo interpreta "sin filas" como "aplica en todas".
+    if (actual.size === 0 || actual.has(claveRuta)) {
+      toast('Esta ruta ya cobra en todas sus horas. Para excluir una hora, desmárcala en la lista.');
+      return;
+    }
+
+    actual.add(claveRuta);
+    for (const k of [...actual]) {
+      if (k.startsWith(`${Number(idRuta)}:`) && k !== claveRuta) actual.delete(k);
+    }
     setConfigs((prev) => {
       const next = new Map(prev);
-      const actual = new Set(next.get(key) || []);
-      const clave = `${Number(idRuta)}:${hora || ''}`;
+      next.set(key, actual);
+      return next;
+    });
+  };
 
-      // Si la ruta completa está marcada, una frecuencia individual la quita;
-      // si se marca una frecuencia individual, se quita la ruta completa.
-      if (actual.has(clave)) {
-        actual.delete(clave);
-      } else {
-        actual.add(clave);
-        if (hora) actual.delete(`${Number(idRuta)}:`);
-        else {
-          for (const k of [...actual]) {
-            if (k.startsWith(`${Number(idRuta)}:`) && k !== `${Number(idRuta)}:`) actual.delete(k);
-          }
+  /**
+   * Marca/desmarca una hora concreta.
+   *
+   * Si el concepto está en "todas" (sin set, o con la ruta completa), al
+   * desmarcar una hora se expande a todas las demás horas de la ruta. Así el
+   * usuario puede expresar "todas menos 20:00" sin enumerar a mano.
+   */
+  const toggleHora = (key, idRuta, hora, frecuencias) => {
+    const actual = new Set(configs.get(key) || []);
+    const id = Number(idRuta);
+    const claveRuta = `${id}:`;
+    const clave = `${id}:${hora}`;
+    const todasLasRutas = actual.size === 0;
+    const todaLaRuta = actual.has(claveRuta);
+
+    if (todasLasRutas) {
+      // "Todas las rutas": al desmarcar una hora se expande a todas las
+      // demás horas de todas las rutas. Así se expresa "todas menos esta".
+      for (const r of rutas) {
+        const rid = Number(r.id_ruta);
+        const horasRuta = r.frecuencias || [];
+        if (horasRuta.length === 0) {
+          actual.add(`${rid}:`);
+          continue;
+        }
+        for (const f of horasRuta) {
+          if (rid === id && f.hora === hora) continue;
+          actual.add(`${rid}:${f.hora}`);
         }
       }
+    } else if (todaLaRuta) {
+      actual.delete(claveRuta);
+      for (const f of frecuencias || []) {
+        if (f.hora !== hora) actual.add(`${id}:${f.hora}`);
+      }
+    } else if (actual.has(clave)) {
+      actual.delete(clave);
+    } else {
+      actual.add(clave);
+    }
 
-      if (actual.size === 0) next.delete(key);
-      else next.set(key, actual);
+    if (actual.size === 0) {
+      toast.error('Debe quedar al menos una hora marcada. Si no marcas ninguna, la cuota aplica en todas.');
+      return;
+    }
+
+    setConfigs((prev) => {
+      const next = new Map(prev);
+      next.set(key, actual);
       return next;
     });
   };
@@ -327,7 +376,8 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
                   <div className="border-t border-slate-100 bg-slate-50/60 px-3 py-2">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[10px] font-semibold text-slate-500">
-                        Marca las rutas u horarios donde <strong>sí</strong> se aplica. Si no marcas nada, aplica en todas.
+                        Marca las horas donde <strong>sí</strong> se cobra. Al desmarcar una hora desde “Toda la ruta”,
+                        se sigue cobrando en las demás (ej. todas menos 20:00). Si no marcas nada, aplica en todas.
                       </p>
                       <div className="flex items-center gap-1.5">
                         <button
@@ -354,9 +404,10 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
                         const idRuta = Number(ruta.id_ruta);
                         const abiertaRuta = rutasAbiertas.has(idRuta) || Boolean(busqueda.trim());
                         const claveRuta = `${idRuta}:`;
-                        const todaRuta = Boolean(set && set.has(claveRuta));
+                        const sinFrecuencias = !set || set.size === 0;
+                        const todaRuta = sinFrecuencias || Boolean(set && set.has(claveRuta));
                         const frecuencias = ruta.frecuencias || [];
-                        const seleccionadasRuta = frecuencias.filter((f) => set && set.has(`${idRuta}:${f.hora}`)).length;
+                        const seleccionadasRuta = frecuencias.filter((f) => todaRuta || (set && set.has(`${idRuta}:${f.hora}`))).length;
 
                         return (
                           <div key={idRuta} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -365,7 +416,7 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
                                 type="checkbox"
                                 checked={todaRuta}
                                 disabled={!habilitado}
-                                onChange={() => toggleClave(c.key, idRuta, '')}
+                                onChange={() => toggleRuta(c.key, idRuta)}
                                 className="h-3.5 w-3.5 accent-indigo-600"
                                 title="Toda la ruta"
                               />
@@ -398,25 +449,29 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
                                   <div className="flex flex-wrap gap-1.5">
                                     {frecuencias.map((f) => {
                                       const clave = `${idRuta}:${f.hora}`;
-                                      const marcada = Boolean(set && (set.has(clave) || todaRuta));
+                                      const marcada = todaRuta || Boolean(set && set.has(clave));
                                       return (
-                                        <button
+                                        <label
                                           key={f.hora}
-                                          type="button"
-                                          disabled={!habilitado || todaRuta}
-                                          onClick={() => toggleClave(c.key, idRuta, f.hora)}
-                                          className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-all ${
+                                          className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-all ${
                                             marcada
                                               ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
                                               : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
-                                          } ${todaRuta ? 'opacity-50' : ''}`}
+                                          } ${!habilitado ? 'cursor-not-allowed opacity-50' : ''}`}
                                           title={f.dias?.join(', ') || ''}
                                         >
+                                          <input
+                                            type="checkbox"
+                                            checked={marcada}
+                                            disabled={!habilitado}
+                                            onChange={() => toggleHora(c.key, idRuta, f.hora, frecuencias)}
+                                            className="h-3 w-3 accent-indigo-600"
+                                          />
                                           <span className="font-mono font-black">{f.hora}</span>
                                           <span className={`text-[8px] uppercase ${f.activo ? 'text-emerald-600' : 'text-slate-400'}`}>
                                             {f.activo ? 'activa' : 'inactiva'}
                                           </span>
-                                        </button>
+                                        </label>
                                       );
                                     })}
                                   </div>
@@ -437,8 +492,8 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
         <p className="max-w-md text-[10px] font-semibold text-slate-400">
-          Sin frecuencias marcadas el concepto aplica en todas las rutas de la oficina (comportamiento anterior).
-          Las cuotas fijas se descuentan del sobrante del % de la oficina.
+          Las horas marcadas son las que cobran. Sin frecuencias marcadas el concepto aplica en todas las rutas
+          de la oficina (comportamiento anterior). Las cuotas fijas se descuentan de la venta total de la localidad.
         </p>
         <div className="flex items-center gap-2">
           <button

@@ -155,7 +155,15 @@ export const DespachoRetencionesModal = ({
     const esCobro = item.tipo !== 'DEUDA_SOCIO';
     const esCobroTotal = Number(item.cobro_total_despacho) === 1;
 
-    if (item.tope === 'SOBRANTE' || item.es_cuota_fija) {
+    if (item.es_cuota_fija || item.esCuotaFija) {
+      return (
+        <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-md border border-emerald-200">
+          <i className="fas fa-coins text-[9px]" /> Cuota fija del despacho
+        </span>
+      );
+    }
+
+    if (item.tope === 'SOBRANTE') {
       return (
         <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-md border border-emerald-200">
           <i className="fas fa-percent text-[9px]" /> Sobrante del %
@@ -277,7 +285,7 @@ export const DespachoRetencionesModal = ({
                 {valores?.promesa_vigente && (
                   <span
                     className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-100 text-amber-800 border-amber-200"
-                    title="La promesa vigente exime toda la retención del despacho: deudas del socio, cuota administrativa, cuota de accidentes, consorcio y multas. Se entrega el 100% de la venta mientras esté activa."
+                    title="La promesa vigente cubre solo los conceptos seleccionados. Las cuotas fijas del despacho (accidentes, consorcio), las multas y las demás deudas no incluidas se siguen reteniendo."
                   >
                     Promesa de pago vigente
                   </span>
@@ -647,13 +655,13 @@ export const DespachoRetencionesModal = ({
                           <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${
                             (c.tope === 'TOTAL' || c.bolsa_total)
                               ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : (c.tope === 'SOBRANTE' || c.es_cuota_fija)
+                              : (c.tope === 'SOBRANTE')
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                 : 'bg-slate-50 text-slate-600 border-slate-200'
                           }`}>
                             {(c.tope === 'TOTAL' || c.bolsa_total)
-                              ? '100% boletos'
-                              : (c.tope === 'SOBRANTE' || c.es_cuota_fija)
+                              ? ((c.es_cuota_fija || c.esCuotaFija) ? 'Cuota fija' : '100% boletos')
+                              : (c.tope === 'SOBRANTE')
                                 ? 'Sobrante del %'
                                 : '% sucursal'}
                           </span>

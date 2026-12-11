@@ -19,8 +19,13 @@ export const CONFIG = {
   get API_URL() {
     const url = sessionStorage.getItem('backend_url') || localStorage.getItem('backend_url') || '';
     if (isLocal) {
-      // Si estamos en entorno local, forzar el uso del servidor backend local (http://localhost:3000)
-      return 'http://localhost:3000';
+      // Para pruebas contra el backend local: VITE_FORCE_LOCAL_BACKEND=1
+      if (import.meta.env.VITE_FORCE_LOCAL_BACKEND === '1') {
+        return 'http://localhost:3000';
+      }
+      // En local se respeta el backend del tenant que devuelve AuthService.
+      // Así cada usuario se enruta a la empresa correcta (Patate, Pelileo, etc.).
+      return url || 'http://localhost:3000';
     }
     return url;
   },

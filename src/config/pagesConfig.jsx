@@ -607,6 +607,43 @@ export const PAGES_CONFIG = {
             }
           },
         },
+        {
+          id: 'orden-retenciones',
+          icon: 'fas fa-sort-amount-down',
+          tooltip: 'Orden de Retenciones',
+          color: 'text-sky-600 hover:bg-sky-50',
+          handler: async (row, ctx) => {
+            try {
+              const confRes = await api.get('/configuracion/selectconfiguracion');
+              const conf = confRes?.data?.data?.[0] || {};
+              const habilitado = Number(conf.retenciones_por_frecuencia) === 1 || conf.retenciones_por_frecuencia === true;
+
+              if (!habilitado) {
+                Swal.fire({
+                  icon: 'info',
+                  title: 'Opción deshabilitada',
+                  html: 'Activa <b>Retenciones por Frecuencias</b> en <b>Configuración → Boletería</b> para configurar el orden de las retenciones.',
+                  confirmButtonText: 'Entendido',
+                  confirmButtonColor: '#0284c7',
+                });
+                return;
+              }
+
+              const { OrdenRetencionesModal } = await import('../pages/Agencias/components/OrdenRetencionesModal');
+              if (ctx?.openCustomModal) {
+                ctx.openCustomModal(
+                  OrdenRetencionesModal,
+                  { initialData: row },
+                  `Orden de Retenciones — ${row.nombre_sucursal || 'Agencia'}`,
+                  'max-w-3xl'
+                );
+              }
+            } catch (error) {
+              console.error('Error abriendo orden de retenciones:', error);
+              toast.error('No se pudo abrir la configuración del orden de retenciones');
+            }
+          },
+        },
       ],
     },
     formComponent: SucursalForm,
