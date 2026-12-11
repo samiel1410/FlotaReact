@@ -13,6 +13,92 @@ const formatFecha = (f) => {
 
 const fmt = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
 
+// Tipo de cobro de cada concepto: se deduce de cómo lo aplica el motor
+// (multa, cuota fija, costo por asiento, deuda, cobro del bus o comisión %),
+// sin depender del nombre que el inquilino le haya puesto al concepto.
+const TIPOS_COBRO = {
+  MULTA: {
+    key: 'MULTA',
+    label: 'Multa',
+    icon: 'fa-gavel',
+    clase: 'bg-rose-50 text-rose-700 border-rose-200',
+    detalle: 'Multa: se descuenta primero y del 100% de la venta.',
+  },
+  CUOTA_FIJA: {
+    key: 'CUOTA_FIJA',
+    label: 'Cuota fija',
+    icon: 'fa-coins',
+    clase: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    detalle: 'Cuota fija del despacho (accidentes, consorcio, unión): se descuenta del 100% de la venta.',
+  },
+  COSTO_ASIENTO: {
+    key: 'COSTO_ASIENTO',
+    label: 'Costo por asiento',
+    icon: 'fa-boxes-stacked',
+    clase: 'bg-teal-50 text-teal-700 border-teal-200',
+    detalle: 'Costo directo por pasajero (ej. aguas): se descuenta de toda la venta.',
+  },
+  DEUDA_SOCIO: {
+    key: 'DEUDA_SOCIO',
+    label: 'Deuda del socio',
+    icon: 'fa-user-tag',
+    clase: 'bg-purple-50 text-purple-700 border-purple-200',
+    detalle: 'Deuda pendiente del socio o del bus que se descuenta en el despacho.',
+  },
+  COBRO_BUS: {
+    key: 'COBRO_BUS',
+    label: 'Cobro del bus',
+    icon: 'fa-file-invoice-dollar',
+    clase: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    detalle: 'Cobro del bus: se descuenta del 100% de la venta hasta saldar su saldo.',
+  },
+  COBRO_AUTOMATICO: {
+    key: 'COBRO_AUTOMATICO',
+    label: 'Cobro automático',
+    icon: 'fa-robot',
+    clase: 'bg-blue-50 text-blue-700 border-blue-200',
+    detalle: 'Cobro que el sistema genera automáticamente en el despacho.',
+  },
+  SOBRANTE: {
+    key: 'SOBRANTE',
+    label: 'Sobrante del %',
+    icon: 'fa-percent',
+    clase: 'bg-amber-50 text-amber-700 border-amber-200',
+    detalle: 'Se descuenta del sobrante que queda después de la comisión.',
+  },
+  COMISION: {
+    key: 'COMISION',
+    label: 'Comisión % oficina',
+    icon: 'fa-percentage',
+    clase: 'bg-sky-50 text-sky-700 border-sky-200',
+    detalle: 'Comisión: se descuenta del % de retención configurado para la oficina.',
+  },
+};
+
+const getTipoCobro = (item = {}) => {
+  const esDeuda = item.origen === 'DEUDA' || item.tipo === 'DEUDA_SOCIO';
+
+  if (item.es_multa) return TIPOS_COBRO.MULTA;
+  if (item.es_cuota_fija || item.esCuotaFija) return TIPOS_COBRO.CUOTA_FIJA;
+  if (item.bolsa_total) return TIPOS_COBRO.COSTO_ASIENTO;
+  // En las retenciones ya aplicadas el histórico solo marca el cobro
+  // automático; si además fue total, es una cuota fija del despacho.
+  if (item.tipo === 'COBRO_AUTOMATICO' && Number(item.cobro_total_despacho) === 1) return TIPOS_COBRO.CUOTA_FIJA;
+  if (esDeuda) return TIPOS_COBRO.DEUDA_SOCIO;
+  if (item.tope === 'TOTAL') return TIPOS_COBRO.COBRO_BUS;
+  if (item.tope === 'SOBRANTE') return TIPOS_COBRO.SOBRANTE;
+  if (item.tipo === 'COBRO_AUTOMATICO') return TIPOS_COBRO.COBRO_AUTOMATICO;
+  return TIPOS_COBRO.COMISION;
+};
+
+// De dónde sale el dinero de cada concepto (complementa al tipo de cobro).
+const getBaseCobroTexto = (item = {}) => {
+  if (item.tope === 'TOTAL' || item.bolsa_total) return '100% de la venta';
+  if (item.tope === 'SOBRANTE') return 'del sobrante del %';
+  const pct = parseFloat(item.porcentaje_usado ?? 0) || 0;
+  return pct > 0 ? `del ${pct.toFixed(2)}% de la oficina` : 'del % de la oficina';
+};
+
 export const DespachoRetencionesModal = ({
   valores,
   valoresVista,
@@ -55,6 +141,22 @@ export const DespachoRetencionesModal = ({
   const oficinaNoEsOrigenRuta = valores?.oficina_es_origen_ruta === false;
   const rutaRetencion = valores?.ruta_retencion || null;
   const conceptosPendientes = React.useMemo(() => valores?.conceptos_pendientes || [], [valores?.conceptos_pendientes]);
+
+  // Resumen por TIPO de cobro de lo que realmente se va a retener en el
+  // próximo despacho (los conceptos ya vienen filtrados a los que se cobran).
+  const resumenTiposCobro = React.useMemo(() => {
+    const mapa = new Map();
+    for (const c of conceptosRetencion) {
+      const aplicado = parseFloat(c.aplicado || 0);
+      if (!(aplicado > 0)) continue;
+      const tipo = getTipoCobro(c);
+      const acumulado = mapa.get(tipo.key) || { ...tipo, cantidad: 0, monto: 0 };
+      acumulado.cantidad += 1;
+      acumulado.monto += aplicado;
+      mapa.set(tipo.key, acumulado);
+    }
+    return [...mapa.values()].sort((a, b) => b.monto - a.monto);
+  }, [conceptosRetencion]);
 
   // Ajustes autorizados del despacho (devolución de retención / egresos).
   const devolucionAjuste = parseFloat(valoresVista?.devolucion ?? valores?.devolucion ?? 0) || 0;
@@ -578,12 +680,39 @@ export const DespachoRetencionesModal = ({
                   {conceptosRetencion.length} concepto{conceptosRetencion.length === 1 ? '' : 's'}
                 </span>
               </div>
+
+              {resumenTiposCobro.length > 0 && (
+                <div
+                  className="bg-white px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center gap-1.5"
+                  title="Tipos de cobro que se descontarán en el despacho de esta oficina"
+                >
+                  <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 mr-0.5">
+                    Tipos de cobro a retener:
+                  </span>
+                  {resumenTiposCobro.map((tipo) => (
+                    <span
+                      key={tipo.key}
+                      title={tipo.detalle}
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border ${tipo.clase}`}
+                    >
+                      <i className={`fas ${tipo.icon} text-[9px]`} />
+                      {tipo.label}
+                      <span className="font-mono font-black">-{fmt(tipo.monto)}</span>
+                      {tipo.cantidad > 1 && (
+                        <span className="text-[9px] font-black opacity-70">×{tipo.cantidad}</span>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="bg-slate-50/60 border-b border-slate-100 text-slate-500 text-[10px] font-black uppercase tracking-wider">
                     <th className="px-3 py-2 text-center w-14">Orden</th>
                     <th className="px-3 py-2 text-left">Concepto</th>
-                    <th className="px-3 py-2 text-center w-36">Tope aplicado</th>
+                    <th className="px-3 py-2 text-center w-40">Tipo de cobro</th>
                     <th className="px-3 py-2 text-right w-24">Saldo</th>
                     <th className="px-3 py-2 text-right w-24 text-rose-600">Retenido</th>
                     <th className="px-3 py-2 text-right w-28 text-amber-700">Queda pendiente</th>
@@ -597,6 +726,7 @@ export const DespachoRetencionesModal = ({
                     const omitido = Boolean(c.omitido_por_falta_porcentaje);
                     const aplica = c.aplica !== false;
                     const motivoNoAplica = c.motivo_no_aplica || null;
+                    const tipoCobro = getTipoCobro(c);
                     return (
                       <tr key={i} className="hover:bg-slate-50/60 transition-colors">
                         <td className="px-3 py-2.5 text-center">
@@ -652,24 +782,15 @@ export const DespachoRetencionesModal = ({
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-center">
-                          <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${
-                            (c.tope === 'TOTAL' || c.bolsa_total)
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : (c.tope === 'SOBRANTE')
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-slate-50 text-slate-600 border-slate-200'
-                          }`}>
-                            {(c.tope === 'TOTAL' || c.bolsa_total)
-                              ? ((c.es_cuota_fija || c.esCuotaFija) ? 'Cuota fija' : '100% boletos')
-                              : (c.tope === 'SOBRANTE')
-                                ? 'Sobrante del %'
-                                : '% sucursal'}
+                          <span
+                            title={tipoCobro.detalle}
+                            className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded border ${tipoCobro.clase}`}
+                          >
+                            <i className={`fas ${tipoCobro.icon} text-[9px]`} /> {tipoCobro.label}
                           </span>
-                          {c.porcentaje_usado !== null && c.porcentaje_usado !== undefined && (
-                            <span className="block text-[9px] text-slate-400 font-mono mt-0.5">
-                              {parseFloat(c.porcentaje_usado || 0).toFixed(2)}%
-                            </span>
-                          )}
+                          <span className="block text-[9px] text-slate-400 font-mono mt-0.5">
+                            {getBaseCobroTexto(c)}
+                          </span>
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono font-bold text-slate-700">{fmt(saldo)}</td>
                         <td className="px-3 py-2.5 text-right font-mono font-black text-rose-600">
@@ -685,6 +806,7 @@ export const DespachoRetencionesModal = ({
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -734,6 +856,7 @@ export const DespachoRetencionesModal = ({
                       const montoCobrado = parseFloat(item.monto || 0);
                       const totalDeuda = montoCobrado + saldoRestante;
                       const fechaFmt = formatFecha(item.fecha);
+                      const tipoCobro = getTipoCobro(item);
 
                       return (
                         <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
@@ -750,6 +873,12 @@ export const DespachoRetencionesModal = ({
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor(item)}`} />
                                 <span className="font-bold text-slate-800">{item.nombre}</span>
+                                <span
+                                  title={tipoCobro.detalle}
+                                  className={`inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.5 rounded border ${tipoCobro.clase}`}
+                                >
+                                  <i className={`fas ${tipoCobro.icon} text-[8px]`} /> {tipoCobro.label}
+                                </span>
                                 {tipoBadge(item)}
                               </div>
                               {item.observacion && (
