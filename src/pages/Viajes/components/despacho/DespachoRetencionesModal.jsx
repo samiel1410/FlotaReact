@@ -257,6 +257,22 @@ export const DespachoRetencionesModal = ({
 
   const deudasItems = deudas?.items || [];
 
+  // Resumen por tipo de lo YA retenido: se muestra también en viajes ya
+  // despachados, donde el backend no envía `conceptos_retencion`.
+  const resumenTiposCobroAplicadas = React.useMemo(() => {
+    const mapa = new Map();
+    for (const item of retenciones) {
+      const monto = parseFloat(item.monto || 0);
+      if (!(monto > 0)) continue;
+      const tipo = tipoCobroPorConcepto.get(String(item.nombre || '').trim()) || getTipoCobro(item);
+      const acumulado = mapa.get(tipo.key) || { ...tipo, cantidad: 0, monto: 0 };
+      acumulado.cantidad += 1;
+      acumulado.monto += monto;
+      mapa.set(tipo.key, acumulado);
+    }
+    return [...mapa.values()].sort((a, b) => b.monto - a.monto);
+  }, [retenciones, tipoCobroPorConcepto]);
+
   // IDs de deudas del socio que ya están incluidas en retenciones (para no duplicar)
   const idsDeudaEnRetenciones = new Set(
     retenciones.filter(r => r.tipo === 'DEUDA_SOCIO').map(r => r.id)
@@ -845,13 +861,34 @@ export const DespachoRetencionesModal = ({
               </div>
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                {resumenTiposCobroAplicadas.length > 0 && (
+                  <div className="bg-white px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[9px] font-black uppercase tracking-wider text-slate-500 mr-0.5">
+                      Tipos de cobro retenidos:
+                    </span>
+                    {resumenTiposCobroAplicadas.map((tipo) => (
+                      <span
+                        key={tipo.key}
+                        title={tipo.detalle}
+                        className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border ${tipo.clase}`}
+                      >
+                        <i className={`fas ${tipo.icon} text-[9px]`} />
+                        {tipo.label}
+                        <span className="font-mono font-black">-{fmt(tipo.monto)}</span>
+                        {tipo.cantidad > 1 && (
+                          <span className="text-[9px] font-black opacity-70">×{tipo.cantidad}</span>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="overflow-x-auto">
                 <table className="w-full min-w-[820px] text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] font-black uppercase tracking-wider">
                       <th className="px-3 py-2.5 text-center w-14">Orden</th>
                       <th className="px-3 py-2.5 text-left">Concepto / Gasto</th>
-                      <th className="px-3 py-2.5 text-center w-40">Prioridad Configurada</th>
+                      <th className="px-3 py-2.5 text-center w-40">Tipo de cobro</th>
                       <th className="px-3 py-2.5 text-right w-24">Deuda Total</th>
                       <th className="px-3 py-2.5 text-right w-24 text-rose-600">Se Cobra</th>
                       <th className="px-3 py-2.5 text-right w-28 text-amber-700">Saldo Restante</th>
@@ -876,29 +913,34 @@ export const DespachoRetencionesModal = ({
                             </span>
                           </td>
 
-                          {/* Concepto + badges */}
+                          {/* Concepto + origen + prioridad */}
                           <td className="px-3 py-3">
                             <div className="flex flex-col gap-0.5">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor(item)}`} />
                                 <span className="font-bold text-slate-800">{item.nombre}</span>
-                                <span
-                                  title={tipoCobro.detalle}
-                                  className={`inline-flex items-center gap-1 text-[9px] font-black px-1.5 py-0.5 rounded border ${tipoCobro.clase}`}
-                                >
-                                  <i className={`fas ${tipoCobro.icon} text-[8px]`} /> {tipoCobro.label}
-                                </span>
                                 {tipoBadge(item)}
                               </div>
-                              {item.observacion && (
-                                <span className="text-[10px] text-slate-400 pl-3.5 italic">{item.observacion}</span>
-                              )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {getPrioridadBadge(item)}
+                                {item.observacion && (
+                                  <span className="text-[10px] text-slate-400 italic">{item.observacion}</span>
+                                )}
+                              </div>
                             </div>
                           </td>
 
-                          {/* Prioridad Configurada */}
+                          {/* Tipo de cobro */}
                           <td className="px-3 py-3 text-center">
-                            {getPrioridadBadge(item)}
+                            <span
+                              title={tipoCobro.detalle}
+                              className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded border ${tipoCobro.clase}`}
+                            >
+                              <i className={`fas ${tipoCobro.icon} text-[9px]`} /> {tipoCobro.label}
+                            </span>
+                            <span className="block text-[9px] text-slate-400 font-mono mt-0.5">
+                              {getBaseCobroTexto(item)}
+                            </span>
                           </td>
 
                           {/* Deuda Total */}
