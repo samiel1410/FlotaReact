@@ -591,12 +591,16 @@ export const CarteraSocioPage = () => {
     }
   };
 
-  const cardsResumen = (cartera?.resumen || []).map((r, i) => ({
-    id: r.id_tipo_cobros || r.id_tipo_deuda,
-    label: r.tipo_nombre,
-    valor: r.total_pendiente || 0,
-    color: getColorForTipo(r.prioridad, i),
-  }));
+  // Solo se muestran tarjetas de rubros con saldo pendiente: un rubro pagado
+  // aparecía como "$0.00" y parecía que las tarjetas no cargaban.
+  const cardsResumen = (cartera?.resumen || [])
+    .filter((r) => Number(r.total_pendiente) > 0)
+    .map((r, i) => ({
+      id: r.id_tipo_cobros || r.id_tipo_deuda,
+      label: r.tipo_nombre,
+      valor: r.total_pendiente || 0,
+      color: getColorForTipo(r.prioridad, i),
+    }));
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
@@ -841,6 +845,20 @@ export const CarteraSocioPage = () => {
           </div>
 
           {/* ─── TARJETAS RESUMEN (Basadas en tipo_cobros del sistema) ────────────────────────────── */}
+          {cardsResumen.length === 0 && cartera?.data?.length > 0 && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-5 py-4 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 border border-emerald-200 flex items-center justify-center">
+                <i className="fas fa-check-circle" />
+              </span>
+              <div>
+                <p className="text-sm font-extrabold text-emerald-800">Sin saldo pendiente</p>
+                <p className="text-[11px] text-emerald-700">
+                  Este socio/bus tiene {cartera.data.length} registro(s), todos pagados o anulados.
+                </p>
+              </div>
+            </div>
+          )}
+
           {cardsResumen.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {cardsResumen.map((card) => (
