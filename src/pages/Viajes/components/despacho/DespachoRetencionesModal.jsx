@@ -71,7 +71,7 @@ const TIPOS_COBRO = {
     label: 'Comisión % oficina',
     icon: 'fa-percentage',
     clase: 'bg-sky-50 text-sky-700 border-sky-200',
-    detalle: 'Comisión: se descuenta del % de retención configurado para la oficina.',
+    detalle: 'Comisión/cuota administrativa: se descuenta del % de retención configurado para la oficina.',
   },
 };
 
@@ -343,11 +343,6 @@ export const DespachoRetencionesModal = ({
     if (item.tipo === 'SISTEMA') return (
       <span className="bg-slate-100 text-slate-700 text-[9px] font-bold px-1.5 py-0.5 rounded border border-slate-200">
         Concepto del sistema
-      </span>
-    );
-    if (item.tipo === 'DEUDA_SOCIO') return (
-      <span className="bg-purple-50 text-purple-700 text-[9px] font-bold px-1.5 py-0.5 rounded border border-purple-200">
-        Deuda Socio
       </span>
     );
     return null;
@@ -707,7 +702,7 @@ export const DespachoRetencionesModal = ({
               )}
 
               <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full min-w-[680px] text-xs">
                 <thead>
                   <tr className="bg-slate-50/60 border-b border-slate-100 text-slate-500 text-[10px] font-black uppercase tracking-wider">
                     <th className="px-3 py-2 text-center w-14">Orden</th>
@@ -838,7 +833,8 @@ export const DespachoRetencionesModal = ({
               </div>
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-                <table className="w-full text-xs">
+                <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-[10px] font-black uppercase tracking-wider">
                       <th className="px-3 py-2.5 text-center w-14">Orden</th>
@@ -944,6 +940,7 @@ export const DespachoRetencionesModal = ({
                     </tr>
                   </tfoot>
                 </table>
+                </div>
               </div>
             )}
           </div>
