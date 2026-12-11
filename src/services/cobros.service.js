@@ -75,6 +75,40 @@ class CobrosService {
     }
   }
 
+  // ─── CONCEPTOS DE LA CUOTA ADMINISTRATIVA ─────────────────
+  async listarConceptosCuotaAdmin(params = {}) {
+    try {
+      const res = await api.get('/deuda/conceptosCuotaAdmin', { params });
+      return {
+        success: res.data?.success !== false,
+        data: res.data?.data || [],
+        total: res.data?.total || 0,
+        aviso: res.data?.aviso || null,
+        message: res.data?.error || ''
+      };
+    } catch (error) {
+      return { success: false, data: [], total: 0, message: error.response?.data?.error || 'Error al cargar los conceptos' };
+    }
+  }
+
+  async guardarConceptoCuotaAdmin(data) {
+    try {
+      const res = await api.post('/deuda/conceptosCuotaAdmin/guardar', data);
+      return { success: res.data?.success, data: res.data?.data, message: res.data?.message };
+    } catch (error) {
+      return { success: false, message: error.response?.data?.error || 'Error al guardar el concepto' };
+    }
+  }
+
+  async eliminarConceptoCuotaAdmin(data) {
+    try {
+      const res = await api.post('/deuda/conceptosCuotaAdmin/eliminar', data);
+      return { success: res.data?.success, data: res.data?.data, message: res.data?.message };
+    } catch (error) {
+      return { success: false, message: error.response?.data?.error || 'Error al eliminar el concepto' };
+    }
+  }
+
   async anularDeuda(data) {
     try {
       const res = await api.post('/deuda/anular', data);

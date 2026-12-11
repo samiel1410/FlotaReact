@@ -210,8 +210,8 @@ export const ALCANCE_DATOS = {
       hereda: 'Supervisor: solo las suyas. Resto: todas.',
     },
     despachos: {
-      label: 'Listado de Despachos',
-      hereda: 'Administrador: todos. Resto: solo los suyos.',
+      label: 'Despachos y Viajes (listados)',
+      hereda: 'Superadministrador (roles 1 y 5): todos. Resto: solo los que despachó.',
     },
     despacho_convenios: {
       label: 'Despachos de Convenios',

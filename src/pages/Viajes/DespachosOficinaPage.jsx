@@ -136,7 +136,15 @@ export const DespachosOficinaPage = () => {
   };
 
   const totalPages = Math.ceil(total / limit);
+  // El backend ya entrega los conceptos normalizados y acumulados: primero la
+  // cuota administrativa y después los tipos de cobro.
+  const conceptosCuotaAdmin = conceptos.filter((c) => c.grupo === 'CUOTA_ADMINISTRATIVA'
+    || String(c.concepto || '').toUpperCase().includes('ADMINISTRATIVA'));
+  const conceptosTipoCobro = conceptos.filter((c) => !conceptosCuotaAdmin.includes(c));
   const conceptosColumnas = conceptos.map((c) => c.concepto);
+  const grupoConcepto = (concepto) => (conceptosCuotaAdmin.some((c) => c.concepto === concepto)
+    ? 'CUOTA_ADMINISTRATIVA'
+    : 'TIPO_COBRO');
   const totalColumnasDespachos = 13 + conceptosColumnas.length;
 
   const irPagina = (nueva) => {
@@ -294,6 +302,28 @@ export const DespachosOficinaPage = () => {
             {tab === 'despachos' ? (
               <table className="w-full text-left border-collapse min-w-[1500px]">
                 <thead>
+                  <tr className="bg-slate-50 text-[9px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-200">
+                    <th colSpan={8} className="px-3 pt-2.5 pb-1"></th>
+                    {conceptosCuotaAdmin.length > 0 && (
+                      <th
+                        colSpan={conceptosCuotaAdmin.length}
+                        className="px-3 pt-2.5 pb-1 text-right text-blue-700 border-l border-slate-200"
+                        title="Cuota administrativa retenida en el periodo (acumulada)"
+                      >
+                        <i className="fas fa-calendar-check mr-1" />Cuota administrativa
+                      </th>
+                    )}
+                    {conceptosTipoCobro.length > 0 && (
+                      <th
+                        colSpan={conceptosTipoCobro.length}
+                        className="px-3 pt-2.5 pb-1 text-right text-rose-700 border-l border-slate-200"
+                        title="Tipos de cobro retenidos en el periodo (acumulados)"
+                      >
+                        <i className="fas fa-tags mr-1" />Tipos de cobro
+                      </th>
+                    )}
+                    <th colSpan={5} className="px-3 pt-2.5 pb-1"></th>
+                  </tr>
                   <tr className="bg-slate-100 text-slate-600 text-[10px] font-black uppercase tracking-wider">
                     <th className="px-3 py-3 text-center whitespace-nowrap">Fecha / Hora</th>
                     <th className="px-3 py-3 text-center">N° Viaje</th>
@@ -304,7 +334,15 @@ export const DespachosOficinaPage = () => {
                     <th className="px-3 py-3 text-center" title="Pasajeros de la venta de este turno">Pasaj.</th>
                     <th className="px-3 py-3 text-right" title="Venta de la oficina en este turno (posterior a su despacho anterior)">Vendido turno</th>
                     {conceptosColumnas.map((concepto) => (
-                      <th key={concepto} className="px-3 py-3 text-right whitespace-nowrap" title={concepto}>
+                      <th
+                        key={concepto}
+                        className={`px-3 py-3 text-right whitespace-nowrap ${grupoConcepto(concepto) === 'CUOTA_ADMINISTRATIVA'
+                          ? 'text-blue-700 bg-blue-50/40 border-l border-slate-200'
+                          : ''}`}
+                        title={grupoConcepto(concepto) === 'CUOTA_ADMINISTRATIVA'
+                          ? 'Cuota administrativa acumulada del periodo'
+                          : `Tipo de cobro: ${concepto}`}
+                      >
                         {concepto}
                       </th>
                     ))}
@@ -358,7 +396,12 @@ export const DespachosOficinaPage = () => {
                             <td className="px-3 py-2.5 text-center font-black text-slate-700">{d.pasajeros}</td>
                             <td className="px-3 py-2.5 text-right font-bold text-slate-700">{money(d.total_vendido)}</td>
                             {conceptosColumnas.map((concepto) => (
-                              <td key={concepto} className="px-3 py-2.5 text-right text-[11px] font-semibold text-rose-700">
+                              <td
+                                key={concepto}
+                                className={`px-3 py-2.5 text-right text-[11px] font-semibold ${grupoConcepto(concepto) === 'CUOTA_ADMINISTRATIVA'
+                                  ? 'text-blue-700 bg-blue-50/30'
+                                  : 'text-rose-700'}`}
+                              >
                                 {money(d.conceptos?.[concepto] || 0)}
                               </td>
                             ))}
@@ -511,7 +554,14 @@ export const DespachosOficinaPage = () => {
                       </td>
                       <td className="px-3 py-2.5 text-right">{money(totales.vendido)}</td>
                       {conceptos.map((c) => (
-                        <td key={c.concepto} className="px-3 py-2.5 text-right text-rose-700">{money(c.monto)}</td>
+                        <td
+                          key={c.concepto}
+                          className={`px-3 py-2.5 text-right ${grupoConcepto(c.concepto) === 'CUOTA_ADMINISTRATIVA'
+                            ? 'text-blue-700 bg-blue-50/50'
+                            : 'text-rose-700'}`}
+                        >
+                          {money(c.monto)}
+                        </td>
                       ))}
                       <td className="px-3 py-2.5 text-right text-rose-700">{money(totales.retenido)}</td>
                       <td className="px-3 py-2.5 text-right text-emerald-700">{money(totales.entrega)}</td>
