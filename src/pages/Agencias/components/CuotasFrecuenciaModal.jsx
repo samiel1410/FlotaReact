@@ -31,6 +31,10 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
   // Si la key no existe, el concepto aplica en todas las frecuencias.
   const [configs, setConfigs] = useState(() => new Map());
 
+  // Monto propio por frecuencia: `${ruta}:${hora}` → texto del input.
+  // Vacío = se cobra el monto del concepto (comportamiento anterior).
+  const [montos, setMontos] = useState(() => new Map());
+
   useEffect(() => {
     let activo = true;
     const cargar = async () => {
@@ -56,15 +60,22 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
         setConceptos(listaConceptos);
 
         const nuevos = new Map();
+        const montosGuardados = new Map();
         for (const c of listaConceptos) {
-          if (!c.todas && Array.isArray(c.frecuencias) && c.frecuencias.length > 0) {
+          const frecuencias = Array.isArray(c.frecuencias) ? c.frecuencias : [];
+          if (!c.todas && frecuencias.length > 0) {
             nuevos.set(
               c.key,
-              new Set(c.frecuencias.map((f) => `${Number(f.id_ruta)}:${f.hora || ''}`))
+              new Set(frecuencias.map((f) => `${Number(f.id_ruta)}:${f.hora || ''}`))
             );
+          }
+          for (const f of frecuencias) {
+            if (f.monto === null || f.monto === undefined) continue;
+            montosGuardados.set(`${c.key}|${Number(f.id_ruta)}:${f.hora || ''}`, Number(f.monto).toFixed(2));
           }
         }
         setConfigs(nuevos);
+        setMontos(montosGuardados);
         setRutasAbiertas(new Set());
       } catch (error) {
         if (activo) {
@@ -199,6 +210,16 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
     });
   };
 
+  const cambiarMonto = (key, idRuta, hora, valor) => {
+    setMontos((prev) => {
+      const next = new Map(prev);
+      const clave = `${key}|${Number(idRuta)}:${hora || ''}`;
+      if (String(valor).trim() === '') next.delete(clave);
+      else next.set(clave, valor);
+      return next;
+    });
+  };
+
   const guardar = async () => {
     if (!habilitado) {
       toast.error('Activa "Retenciones por Frecuencias" en Configuración para guardar.');
@@ -217,9 +238,11 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
           todas: false,
           frecuencias: [...set].map((clave) => {
             const separador = clave.indexOf(':');
+            const monto = montos.get(`${c.key}|${clave}`);
             return {
               id_ruta: Number(clave.slice(0, separador)),
               hora: clave.slice(separador + 1),
+              monto: monto === undefined || monto === '' ? null : monto,
             };
           }),
         });
@@ -344,6 +367,14 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
                     </div>
                     <p className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-400">
                       {Number(c.monto) > 0 ? money(c.monto) : 'Monto según deuda'}
+                      {(() => {
+                        const propios = [...(set || [])].filter((clave) => montos.has(`${c.key}|${clave}`)).length;
+                        return propios > 0 ? (
+                          <span className="ml-1.5 rounded border border-amber-200 bg-amber-50 px-1 py-0.5 text-[8px] font-black text-amber-700">
+                            {propios} monto(s) propio(s)
+                          </span>
+                        ) : null;
+                      })()}
                       <span className="mx-1.5">·</span>
                       {!aplica
                         ? 'No aplica en esta oficina'
@@ -450,28 +481,54 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
                                     {frecuencias.map((f) => {
                                       const clave = `${idRuta}:${f.hora}`;
                                       const marcada = todaRuta || Boolean(set && set.has(clave));
+                                      const montoClave = `${c.key}|${clave}`;
+                                      const montoValor = montos.get(montoClave);
+                                      // Solo los conceptos con monto propio (cuotas
+                                      // fijas) admiten un valor distinto por hora.
+                                      const permiteMonto = aplica && Number(c.monto) > 0;
                                       return (
-                                        <label
+                                        <div
                                           key={f.hora}
-                                          className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-all ${
+                                          className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-all ${
                                             marcada
                                               ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                                              : 'border-slate-200 bg-white text-slate-500 hover:border-slate-300'
-                                          } ${!habilitado ? 'cursor-not-allowed opacity-50' : ''}`}
-                                          title={f.dias?.join(', ') || ''}
+                                              : 'border-slate-200 bg-white text-slate-500'
+                                          } ${!habilitado ? 'opacity-50' : ''}`}
                                         >
-                                          <input
-                                            type="checkbox"
-                                            checked={marcada}
-                                            disabled={!habilitado}
-                                            onChange={() => toggleHora(c.key, idRuta, f.hora, frecuencias)}
-                                            className="h-3 w-3 accent-indigo-600"
-                                          />
-                                          <span className="font-mono font-black">{f.hora}</span>
-                                          <span className={`text-[8px] uppercase ${f.activo ? 'text-emerald-600' : 'text-slate-400'}`}>
-                                            {f.activo ? 'activa' : 'inactiva'}
-                                          </span>
-                                        </label>
+                                          <label
+                                            className={`flex cursor-pointer items-center gap-1 ${!habilitado ? 'cursor-not-allowed' : ''}`}
+                                            title={f.dias?.join(', ') || ''}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={marcada}
+                                              disabled={!habilitado}
+                                              onChange={() => toggleHora(c.key, idRuta, f.hora, frecuencias)}
+                                              className="h-3 w-3 accent-indigo-600"
+                                            />
+                                            <span className="font-mono font-black">{f.hora}</span>
+                                            <span className={`text-[8px] uppercase ${f.activo ? 'text-emerald-600' : 'text-slate-400'}`}>
+                                              {f.activo ? 'activa' : 'inactiva'}
+                                            </span>
+                                          </label>
+
+                                          {permiteMonto && marcada && (
+                                            <span className="relative">
+                                              <span className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 text-[8px] font-black text-slate-400">$</span>
+                                              <input
+                                                type="number"
+                                                step="0.01"
+                                                min="0"
+                                                value={montoValor ?? ''}
+                                                disabled={!habilitado}
+                                                onChange={(e) => cambiarMonto(c.key, idRuta, f.hora, e.target.value)}
+                                                placeholder={Number(c.monto).toFixed(2)}
+                                                title="Monto que se cobra en esta frecuencia (vacío = monto del concepto)"
+                                                className="h-6 w-16 rounded border border-indigo-200 bg-white pl-3.5 pr-1 text-right text-[10px] font-mono font-black text-indigo-800 outline-none focus:border-indigo-400"
+                                              />
+                                            </span>
+                                          )}
+                                        </div>
                                       );
                                     })}
                                   </div>
@@ -493,7 +550,9 @@ export const CuotasFrecuenciaModal = ({ initialData, onClose, onCancel }) => {
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
         <p className="max-w-md text-[10px] font-semibold text-slate-400">
           Las horas marcadas son las que cobran. Sin frecuencias marcadas el concepto aplica en todas las rutas
-          de la oficina (comportamiento anterior). Las cuotas fijas se descuentan de la venta total de la localidad.
+          de la oficina (comportamiento anterior). En los conceptos con valor propio puedes escribir un
+          <strong> monto distinto por frecuencia</strong> (ej. seguro $1 en Quito y $2 en Ambato); si lo dejas vacío
+          se cobra el monto del concepto.
         </p>
         <div className="flex items-center gap-2">
           <button
