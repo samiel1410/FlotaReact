@@ -1,0 +1,1 @@
+import{o as e}from"./rolldown-runtime-CMxvf4Kt.js";import{g as t}from"./vendor-react-C5ujFUsP.js";import{t as n}from"./AuthContext-B9ejIA7E.js";var r=e(t(),1),i=()=>{let e=(0,r.useContext)(n);if(!e)throw Error(`useAuth must be used within an AuthProvider`);return e};export{i as t};

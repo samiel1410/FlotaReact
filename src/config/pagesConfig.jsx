@@ -72,6 +72,21 @@ const renderCuadre = (v, row) => {
 
 // Roles con permiso de administración (mismos que valida el backend).
 const ROLES_ADMIN = [1, 5];
+const esRolAdmin = (valor) => ROLES_ADMIN.includes(Number(valor || 0));
+
+// Un usuario que no es administrador no puede editar ni eliminar cuentas
+// administrativas desde el listado (evita escalamiento de privilegios).
+const usuarioSesionEsAdmin = () => {
+  try {
+    const datos = JSON.parse(sessionStorage.getItem('user_data') || localStorage.getItem('user_data') || '{}');
+    return [datos.rol_usuario, datos.rol, datos.id_fkrol_usuario, datos.id_rol].some(esRolAdmin);
+  } catch {
+    return false;
+  }
+};
+
+const puedeGestionarUsuario = (row) => usuarioSesionEsAdmin()
+  || (!esRolAdmin(row?.rol_usuario) && !esRolAdmin(row?.id_fkrol_usuario));
 
 // Un administrador puede editar cajas cerradas sin solicitud aprobada; el
 // resto de usuarios sigue requiriendo la solicitud (regla del flujo de caja).
@@ -265,7 +280,9 @@ export const PAGES_CONFIG = {
     idField: 'id_usuario',
     deleteEndpoint: '/usuario/eliminarUsuario',
     actions: {
-      create: true, edit: true, delete: true,
+      create: true,
+      edit: puedeGestionarUsuario,
+      delete: puedeGestionarUsuario,
       custom: [
         {
           id: 'copy-credentials',
@@ -378,8 +395,9 @@ export const PAGES_CONFIG = {
           tooltip: 'Ingresar como este usuario',
           color: 'text-emerald-600 hover:bg-emerald-50',
           showIf: (row) => {
-            // Solo mostrar si el usuario objetivo NO es Super Admin del sistema
-            // (no tiene sentido suplantar a otro super admin)
+            // Suplantar usuarios es una acción exclusiva de administradores.
+            if (!usuarioSesionEsAdmin()) return false;
+            // No tiene sentido suplantar a otro Super Admin.
             const targetRole = parseInt(row.rol_usuario);
             return targetRole !== 5;
           },

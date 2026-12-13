@@ -144,6 +144,7 @@ export const ALL_PERMISSIONS = {
       reportes_boleteria: 'Reportes Boletería',
       reservaciones: 'Reservaciones',
       pasajeros: 'Pasajeros',
+      boleteria_en_linea: 'Boletería en Línea',
     }
   },
   anulaciones: {

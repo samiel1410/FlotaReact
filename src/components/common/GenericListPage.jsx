@@ -363,6 +363,10 @@ export const GenericListPage = ({ config }) => {
               ) : data.length > 0 ? (
                 data.map((row, i) => {
                   const rowId = row.id || row.id_buses || row.id_rutas || row.id_viajes || row.id_usuario || row.id_caja || row.id_sucursal || row.id_rol || row.id_personal || row.id_boleto || row.id_destino || row.id_canton || row.id_provincia || row.id_lugar || row.id_sub_rutas || row.id_cliente || row.id_convenio || row.id_inventario || row.id_forma_pago || row.id_tipo_cobro || row.id_comprobante || row.id_reserva || row.id_anulacion || row.id_banco || `row-${i}`;
+                  const puedeEditar = typeof actions.edit === 'function' ? actions.edit(row) : !!actions.edit;
+                  const puedeEliminar = typeof actions.delete === 'function' ? actions.delete(row) : !!actions.delete;
+                  const accionesCustom = (actions.custom || []).filter(action => !action.showIf || action.showIf(row));
+                  const tieneAcciones = puedeEditar || puedeEliminar || accionesCustom.length > 0;
                   return (
                     <tr key={rowId} className="group hover:bg-indigo-50/30 transition-all duration-75">
                     {showRowIndex && (
@@ -375,10 +379,10 @@ export const GenericListPage = ({ config }) => {
                         {renderCell(col, row)}
                       </td>
                     ))}
-                    {(actions.edit || actions.delete || (actions.custom && actions.custom.length > 0)) && (
+                    {tieneAcciones && (
                       <td className="py-1.5 px-2 text-right">
                         <div className="flex items-center justify-end gap-0.5 opacity-70 group-hover:opacity-100 transition-opacity">
-                          {actions.custom && actions.custom.filter(action => !action.showIf || action.showIf(row)).map(action => (
+                          {accionesCustom.map(action => (
                             <button
                               key={action.id}
                               onClick={() => {
@@ -396,7 +400,7 @@ export const GenericListPage = ({ config }) => {
                               <i className={`${action.icon} text-[10px]`}></i>
                             </button>
                           ))}
-                          {actions.edit && (
+                          {puedeEditar && (
                             <button 
                               onClick={() => handleEdit(row)}
                               className="w-7 h-7 rounded-lg bg-white border border-slate-200 text-amber-600 hover:border-amber-200 hover:bg-amber-50 flex items-center justify-center transition-all hover:scale-110"
@@ -405,7 +409,7 @@ export const GenericListPage = ({ config }) => {
                               <i className="fas fa-pen text-[10px]"></i>
                             </button>
                           )}
-                          {actions.delete && (
+                          {puedeEliminar && (
                             <button 
                               onClick={() => handleDelete(row)}
                               className="w-7 h-7 rounded-lg bg-white border border-slate-200 text-rose-600 hover:border-rose-200 hover:bg-rose-50 flex items-center justify-center transition-all hover:scale-110"

@@ -1,11 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../../../config/axios';
 import toast from 'react-hot-toast';
 import ToggleSwitch from '../../../components/common/ToggleSwitch';
+import { useAuth } from '../../../hooks/useAuth';
+import { ALL_PERMISSIONS, normalizarPermisos } from '../../../config/permisos';
+
+const ROLES_ADMIN = [1, 5];
+const esRolAdmin = (valor) => ROLES_ADMIN.includes(Number(valor || 0));
 
 const UsuarioForm = ({ initialData, onSubmit, onCancel }) => {
   const isEditing = !!initialData;
+  const navigate = useNavigate();
+  const { user, hasPermission, hasRole } = useAuth();
+  const sesionEsAdmin = hasRole('admin') || hasRole('administrador') ||
+    [user?.rol_usuario, user?.rol, user?.id_fkrol_usuario, user?.id_rol].some(esRolAdmin);
   const { register, handleSubmit, watch, setValue, reset, formState: { errors } } = useForm({
     defaultValues: isEditing ? {
       ...initialData,
@@ -32,6 +42,7 @@ const UsuarioForm = ({ initialData, onSubmit, onCancel }) => {
   });
 
   const [loading, setLoading] = useState(false);
+  const [permisosRol, setPermisosRol] = useState({ id: null, data: null, error: false });
   const [combos, setCombos] = useState({
     roles: [],
     sucursales: [],
@@ -42,6 +53,7 @@ const UsuarioForm = ({ initialData, onSubmit, onCancel }) => {
   // Watch for cascading combo values
   const selectedProvincia = watch('id_fkprovincia_usuario');
   const selectedSucursal = watch('id_fksucursal_usuario');
+  const selectedRolWeb = watch('id_fkrol_usuario');
 
   // El permiso de tasa solo se ofrece en agencias con torniquete (genera_tasa = 1)
   const sucursalGeneraTasa = combos.sucursales.some(
@@ -70,6 +82,43 @@ const UsuarioForm = ({ initialData, onSubmit, onCancel }) => {
     };
     loadCombos();
   }, []);
+
+  useEffect(() => {
+    if (!selectedRolWeb) return undefined;
+    let activo = true;
+
+    api.post('/roles/selectRolesAcciones', { id_rol: selectedRolWeb })
+      .then((res) => {
+        if (!activo) return;
+        const raw = res.data?.data?.[0]?.descripcion_rol;
+        setPermisosRol({ id: String(selectedRolWeb), data: normalizarPermisos(raw), error: false });
+      })
+      .catch(() => {
+        if (activo) setPermisosRol({ id: String(selectedRolWeb), data: null, error: true });
+      });
+
+    return () => { activo = false; };
+  }, [selectedRolWeb]);
+
+  const resumenRol = useMemo(() => {
+    if (!permisosRol.data) return null;
+
+    let total = 0;
+    const modulos = [];
+    Object.entries(ALL_PERMISSIONS).forEach(([clave, config]) => {
+      const activos = Object.keys(config.permisos).filter(permiso => permisosRol.data[clave]?.[permiso] === true);
+      total += activos.length;
+      if (activos.length > 0) modulos.push({ clave, label: config.label, count: activos.length });
+    });
+
+    return {
+      modulos,
+      total,
+      boleteriaEnLinea: permisosRol.data.boletos?.boleteria_en_linea === true,
+    };
+  }, [permisosRol.data]);
+
+  const rolCargado = String(selectedRolWeb || '') === permisosRol.id;
 
   useEffect(() => {
     if (initialData) {
@@ -118,6 +167,10 @@ const UsuarioForm = ({ initialData, onSubmit, onCancel }) => {
   }, [selectedProvincia, isEditing, initialData, setValue]);
 
   const onFormSubmit = async (data) => {
+    if (!sesionEsAdmin && (esRolAdmin(data.rol_usuario) || esRolAdmin(data.id_fkrol_usuario))) {
+      toast.error('Solo un administrador puede asignar roles de administrador.');
+      return;
+    }
     setLoading(true);
     try {
       const payload = { 
@@ -156,10 +209,10 @@ const UsuarioForm = ({ initialData, onSubmit, onCancel }) => {
             className="w-full border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-200 p-2 border"
           >
             <option value="">Seleccionar</option>
-            <option value="1">Administrador</option>
+            {sesionEsAdmin && <option value="1">Administrador</option>}
             <option value="2">Busero</option>
             <option value="4">Oficinista</option>
-            <option value="5">Super Administrador</option>
+            {sesionEsAdmin && <option value="5">Super Administrador</option>}
           </select>
           {errors.rol_usuario && <span className="text-red-500 text-xs">{errors.rol_usuario.message}</span>}
         </div>
@@ -172,11 +225,77 @@ const UsuarioForm = ({ initialData, onSubmit, onCancel }) => {
             className="w-full border-slate-300 rounded-md shadow-sm focus:border-blue-500 focus:ring focus:ring-blue-200 p-2 border"
           >
             <option value="">Seleccionar</option>
-            {combos.roles.map(r => (
-              <option key={r.id_rol} value={r.id_rol}>{r.nombre_rol}</option>
-            ))}
+            {combos.roles
+              .filter(r => sesionEsAdmin || !esRolAdmin(r.id_rol))
+              .map(r => (
+                <option key={r.id_rol} value={r.id_rol}>{r.nombre_rol}</option>
+              ))}
           </select>
+          {!sesionEsAdmin && (
+            <p className="mt-1 text-[10px] text-slate-400">
+              Solo puedes asignar roles operativos. Los roles administrativos los gestiona un administrador.
+            </p>
+          )}
           {errors.id_fkrol_usuario && <span className="text-red-500 text-xs">{errors.id_fkrol_usuario.message}</span>}
+
+          {selectedRolWeb && (
+            <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Permisos del rol
+                  {resumenRol && (
+                    <span className="ml-1.5 font-mono text-[10px] font-semibold normal-case tracking-normal text-slate-400">
+                      {resumenRol.total} activo(s)
+                    </span>
+                  )}
+                </span>
+                {hasPermission('administracion.gestion_roles') && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/roles/permisos/${selectedRolWeb}`, {
+                      state: { rol: combos.roles.find(r => String(r.id_rol) === String(selectedRolWeb)) }
+                    })}
+                    className="text-[11px] font-bold text-blue-600 hover:text-blue-800"
+                  >
+                    <i className="fas fa-shield-alt mr-1"></i> Editar permisos
+                  </button>
+                )}
+              </div>
+
+              {!rolCargado ? (
+                <p className="text-[11px] text-slate-400 mt-1">
+                  <i className="fas fa-spinner fa-spin mr-1"></i> Cargando permisos del rol...
+                </p>
+              ) : permisosRol.error ? (
+                <p className="text-[11px] text-red-500 mt-1">
+                  No se pudieron cargar los permisos de este rol.
+                </p>
+              ) : resumenRol ? (
+                <>
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {resumenRol.modulos.length === 0 ? (
+                      <span className="text-[11px] text-slate-400">Sin permisos asignados</span>
+                    ) : resumenRol.modulos.map(modulo => (
+                      <span
+                        key={modulo.clave}
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+                        title={`${modulo.label}: ${modulo.count} permiso(s)`}
+                      >
+                        {modulo.label}
+                        <span className="text-slate-400">{modulo.count}</span>
+                      </span>
+                    ))}
+                  </div>
+                  <p className={`text-[11px] font-semibold mt-1.5 ${resumenRol.boleteriaEnLinea ? 'text-emerald-600' : 'text-amber-600'}`}>
+                    <i className={`fas ${resumenRol.boleteriaEnLinea ? 'fa-check-circle' : 'fa-exclamation-circle'} mr-1`}></i>
+                    {resumenRol.boleteriaEnLinea
+                      ? 'Con acceso a Boletería en Línea'
+                      : 'Sin acceso a Boletería en Línea (active el permiso en el rol)'}
+                  </p>
+                </>
+              ) : null}
+            </div>
+          )}
         </div>
 
         {/* Datos Personales */}

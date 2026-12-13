@@ -7,6 +7,8 @@ import { BRAND } from '../../config/branding';
 // ESTRUCTURA DE MENÚ — fiel al TreeList de ExtJS (Main.js)
 // permission = "modulo.permiso_key" mapea al JSON descripcion_rol del rol
 // =============================================
+const BOLETOLINEA_URL = (import.meta.env.VITE_BOLETOLINEA_URL || '').trim();
+
 const MENU = [
   {
     id: 'dashboard',
@@ -143,6 +145,14 @@ const MENU = [
       { to: '/caja-boleteria', icon: 'fas fa-cash-register', label: 'Caja Boletería', permission: 'boletos.caja_boleteria' },
       { to: '/reportes-boleteria', icon: 'fas fa-chart-bar', label: 'Reportes Boletería', permission: 'boletos.reportes_boleteria' },
       { to: '/reservaciones', icon: 'fas fa-calendar-check', label: 'Reservaciones', permission: 'boletos.reservaciones' },
+      {
+        to: '/boleteria-en-linea',
+        icon: 'fas fa-globe',
+        label: 'Boletería en Línea',
+        permission: 'boletos.boleteria_en_linea',
+        external: true,
+        href: BOLETOLINEA_URL,
+      },
     ]
   },
 
@@ -204,6 +214,8 @@ export const Sidebar = ({ isOpen = false, onNavigate }) => {
       items: cat.items.filter(item => {
         // Si no tiene permiso requerido, ocultar
         if (item.permission && !hasPermission(item.permission)) return false;
+        // Los enlaces externos solo se muestran si están configurados
+        if (item.external && !item.href) return false;
         // Si no tiene rol requerido, ocultar
         if (item.roles && user) {
           const userRoles = user.roles || user.role || [];
@@ -300,19 +312,34 @@ export const Sidebar = ({ isOpen = false, onNavigate }) => {
               >
                 <div className="ui-sidebar-divider ml-2 pl-2 border-l flex flex-col gap-0.5 py-1">
                   {cat.items.map(item => (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      onClick={onNavigate}
-                      end={item.to === '/guias'}
-                      className={({ isActive }) =>
-                        `ui-sidebar-link flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[12px] font-medium transition-all duration-150 ${isActive ? 'is-active shadow-sm' : ''
-                        }`
-                      }
-                    >
-                      <i className={`${item.icon} w-4 text-center text-xs shrink-0`}></i>
-                      <span className="truncate">{item.label}</span>
-                    </NavLink>
+                    item.external ? (
+                      <a
+                        key={item.to}
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={onNavigate}
+                        className="ui-sidebar-link flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[12px] font-medium transition-all duration-150"
+                      >
+                        <i className={`${item.icon} w-4 text-center text-xs shrink-0`}></i>
+                        <span className="truncate">{item.label}</span>
+                        <i className="fas fa-external-link-alt ml-auto text-[9px] opacity-50"></i>
+                      </a>
+                    ) : (
+                      <NavLink
+                        key={item.to}
+                        to={item.to}
+                        onClick={onNavigate}
+                        end={item.to === '/guias'}
+                        className={({ isActive }) =>
+                          `ui-sidebar-link flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[12px] font-medium transition-all duration-150 ${isActive ? 'is-active shadow-sm' : ''
+                          }`
+                        }
+                      >
+                        <i className={`${item.icon} w-4 text-center text-xs shrink-0`}></i>
+                        <span className="truncate">{item.label}</span>
+                      </NavLink>
+                    )
                   ))}
                 </div>
               </div>
