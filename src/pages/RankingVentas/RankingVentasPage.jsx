@@ -73,7 +73,7 @@ export const RankingVentasPage = () => {
 
   // Abrir modal y cargar los detalles (ventas y gastos)
   const abrirModalDetalle = async (tipo, row, titulo, colorHeader) => {
-    const nombreItem = row.nombre_usuario || row.nombre_destino || 'Seleccionado';
+    const nombreItem = row.nombre_usuario || row.nombre_destino || row.nombre_bus || 'Seleccionado';
     const esPorUsuario = tipo.includes('_usuario');
     setModalData({
       isOpen: true,
@@ -95,6 +95,7 @@ export const RankingVentasPage = () => {
         tipo,
         id_sucursal: idSucursal || undefined,
         id_usuario: row.id_usuario,
+        id_bus: row.id_bus,
         nombre_destino: row.nombre_destino
       };
 
@@ -217,7 +218,7 @@ export const RankingVentasPage = () => {
   }, [gastosFiltrados]);
 
   // Tabla de ranking
-  const TablaRanking = ({ titulo, tipoRanking, datos, total, totalGastos = 0, totalNeto = 0, colorHeader, colName = "Oficinista", conGastos = false }) => {
+  const TablaRanking = ({ titulo, tipoRanking, datos, total, colorHeader, colName = "Oficinista" }) => {
     if (!datos || datos.length === 0) {
       return (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -239,7 +240,7 @@ export const RankingVentasPage = () => {
             <div className="flex items-center gap-3">
               <div>
                 <h3 className="text-base font-black text-white uppercase tracking-tight">{titulo}</h3>
-                <p className="text-[10px] text-white/80 font-medium">{datos.length} {colName.toLowerCase()}s &bull; <span className="underline decoration-dotted cursor-default">Clic en una fila para ver detalles</span></p>
+                <p className="text-[10px] text-white/80 font-medium">{datos.length} {colName === 'Bus' ? 'buses' : `${colName.toLowerCase()}s`} &bull; <span className="underline decoration-dotted cursor-default">Clic en una fila para ver detalles</span></p>
               </div>
             </div>
             <div className="flex items-center gap-4 text-right">
@@ -247,18 +248,6 @@ export const RankingVentasPage = () => {
                 <p className="text-lg font-black text-white">{formatMoney(total)}</p>
                 <p className="text-[9px] text-white/70 uppercase tracking-wider font-bold">Total vendido</p>
               </div>
-              {conGastos && (
-                <>
-                  <div className="pl-4 border-l border-white/25">
-                    <p className="text-lg font-black text-white">{formatMoney(totalGastos)}</p>
-                    <p className="text-[9px] text-white/70 uppercase tracking-wider font-bold">Gastos</p>
-                  </div>
-                  <div className="pl-4 border-l border-white/25">
-                    <p className="text-lg font-black text-white">{formatMoney(totalNeto)}</p>
-                    <p className="text-[9px] text-white/70 uppercase tracking-wider font-bold">Neto</p>
-                  </div>
-                </>
-              )}
             </div>
           </div>
 
@@ -270,12 +259,6 @@ export const RankingVentasPage = () => {
                   <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-500 uppercase tracking-wider">{colName}</th>
                   <th className="px-4 py-3 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wider w-20">Cantidad</th>
                   <th className="px-4 py-3 text-right text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Vendido</th>
-                  {conGastos && (
-                    <>
-                      <th className="px-4 py-3 text-right text-[10px] font-bold text-slate-500 uppercase tracking-wider">Gastos</th>
-                      <th className="px-4 py-3 text-right text-[10px] font-bold text-slate-500 uppercase tracking-wider">Neto</th>
-                    </>
-                  )}
                   <th className="px-4 py-3 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wider w-16">%</th>
                   <th className="px-3 py-3 text-center text-[10px] font-bold text-slate-500 uppercase tracking-wider w-10">Ver</th>
                 </tr>
@@ -283,12 +266,10 @@ export const RankingVentasPage = () => {
               <tbody className="divide-y divide-slate-100">
                 {datos.map((row, i) => {
                   const valorVendido = parseFloat(row.total_vendido || 0);
-                  const valorGastos = parseFloat(row.total_gastos || 0);
-                  const valorNeto = parseFloat(row.total_neto ?? (valorVendido - valorGastos));
                   const porcentaje = total > 0 ? ((valorVendido / total) * 100) : 0;
                   return (
                     <tr
-                      key={row.id_usuario || row.nombre_destino || i}
+                      key={row.id_usuario || row.nombre_destino || row.id_bus || i}
                       onClick={() => abrirModalDetalle(tipoRanking, row, titulo, colorHeader)}
                       className={`group hover:bg-indigo-50/70 cursor-pointer transition-all duration-150 ${i === 0 ? 'bg-amber-50/40' : ''}`}
                       title="Haga clic para ver el desglose completo de ventas y gastos"
@@ -308,13 +289,16 @@ export const RankingVentasPage = () => {
                           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0 transition-transform group-hover:scale-105 ${
                             i === 0 ? 'bg-amber-200 text-amber-800' : 'bg-blue-100 text-blue-600'
                           }`}>
-                            {(row.nombre_usuario || row.nombre_destino || '?')[0]?.toUpperCase()}
+                            {(row.nombre_usuario || row.nombre_destino || row.nombre_bus || '?')[0]?.toUpperCase()}
                           </div>
                           <div>
                             <p className={`text-sm group-hover:text-indigo-600 transition-colors ${i === 0 ? 'font-black text-amber-900' : 'font-semibold text-slate-700'}`}>
-                              {row.nombre_usuario || row.nombre_destino || 'Sin nombre'}
+                              {row.nombre_usuario || row.nombre_destino || row.nombre_bus || 'Sin nombre'}
                               {i === 0 && <span className="ml-1.5 text-[9px] bg-amber-200 text-amber-800 px-1.5 py-0.5 rounded-full font-bold">LÍDER</span>}
                             </p>
+                            {row.placa_bus && (
+                              <p className="text-[10px] text-slate-400 font-medium">{row.placa_bus}</p>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -326,23 +310,6 @@ export const RankingVentasPage = () => {
                           {formatMoney(row.total_vendido)}
                         </span>
                       </td>
-                      {conGastos && (
-                        <>
-                          <td className="px-4 py-3 text-right">
-                            <span className={`text-sm font-bold ${valorGastos > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
-                              {valorGastos > 0 ? `- ${formatMoney(valorGastos)}` : formatMoney(0)}
-                            </span>
-                            {row.cantidad_gastos > 0 && (
-                              <span className="block text-[9px] text-slate-400 font-medium">{row.cantidad_gastos} mov.</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <span className={`text-sm font-black ${valorNeto < 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                              {formatMoney(valorNeto)}
-                            </span>
-                          </td>
-                        </>
-                      )}
                       <td className="px-4 py-3 text-center">
                         <div className="flex items-center gap-1.5 justify-end">
                           <div className="w-12 h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -374,12 +341,6 @@ export const RankingVentasPage = () => {
                     {datos.reduce((s, r) => s + parseInt(r.cantidad || 0), 0)}
                   </td>
                   <td className="px-4 py-3 text-right text-sm font-black text-emerald-600">{formatMoney(total)}</td>
-                  {conGastos && (
-                    <>
-                      <td className="px-4 py-3 text-right text-sm font-black text-rose-600">{formatMoney(totalGastos)}</td>
-                      <td className="px-4 py-3 text-right text-sm font-black text-emerald-700">{formatMoney(totalNeto)}</td>
-                    </>
-                  )}
                   <td className="px-4 py-3 text-center text-xs font-bold text-slate-400">100%</td>
                   <td></td>
                 </tr>
@@ -542,22 +503,16 @@ export const RankingVentasPage = () => {
                   tipoRanking="boleteria_usuario"
                   datos={data?.boleteria}
                   total={data?.total_boleteria || 0}
-                  totalGastos={data?.total_gastos_boleteria || 0}
-                  totalNeto={data?.total_neto_boleteria || 0}
                   colorHeader="bg-gradient-to-r from-blue-600 to-blue-500"
                   colName="Oficinista"
-                  conGastos
                 />
                 <TablaRanking
                   titulo="Encomiendas (Guías)"
                   tipoRanking="guias_usuario"
                   datos={data?.guias}
                   total={data?.total_guias || 0}
-                  totalGastos={data?.total_gastos_guias || 0}
-                  totalNeto={data?.total_neto_guias || 0}
                   colorHeader="bg-gradient-to-r from-emerald-600 to-emerald-500"
                   colName="Oficinista"
-                  conGastos
                 />
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -578,6 +533,14 @@ export const RankingVentasPage = () => {
                   colName="Destino"
                 />
               </div>
+              <TablaRanking
+                titulo="Ventas por Bus (Boletería)"
+                tipoRanking="buses_boleteria"
+                datos={data?.busesBoleteria}
+                total={data?.total_boleteria || 0}
+                colorHeader="bg-gradient-to-r from-violet-600 to-violet-500"
+                colName="Bus"
+              />
             </div>
           )}
         </div>
