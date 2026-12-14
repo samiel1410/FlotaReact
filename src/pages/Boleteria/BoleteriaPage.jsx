@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import Swal from 'sweetalert2';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { obtenerXmlBoleto, descargarXml } from '../../utils/xmlUtils';
 import { validarCorreo, describirCorreo } from '../../utils/emailValidation';
 import { tieneSolicitudAnulacionPendiente } from '../../utils/anulacionUtils';
 import { validarCorreo as validarCorreoApi, getEstadoCorreo } from '../../services/sistema.service';
@@ -129,6 +130,24 @@ export const BoleteriaPage = () => {
   const handleVisualizarPdf = (item) => openPdfViewer(item?.id_boleto, 'boletoFacturaA4');
   // La impresión sigue usando el ticket térmico de boletería (80 mm).
   const handleImprimir = (item) => openPdfViewer(item?.id_boleto, 'boletoFactura');
+
+  const handleDescargarXml = async (item) => {
+    if (!item?.id_boleto) return;
+    const toastId = toast.loading('Generando XML del boleto...');
+    try {
+      const data = await obtenerXmlBoleto(item.id_boleto);
+      const numero = [
+        item.sucursal_emision_boleto || '001',
+        item.punto_emision_boleto || '001',
+        String(item.numero_boleto ?? '').padStart(9, '0')
+      ].join('-');
+      descargarXml(data.xml, `Boleto-${numero}.xml`);
+      toast.success('XML descargado correctamente', { id: toastId });
+    } catch (error) {
+      console.error('[Descargar XML boleto] Error:', error);
+      toast.error(error?.message || 'No se pudo descargar el XML del boleto', { id: toastId });
+    }
+  };
 
   const handleAnular = async (item) => {
     if (!item?.id_boleto) return;
@@ -560,6 +579,7 @@ export const BoleteriaPage = () => {
             onReload={() => loadBoletos(filtros, page)}
             onVisualizarPdf={handleVisualizarPdf}
             onImprimir={handleImprimir}
+            onDescargarXml={handleDescargarXml}
             onAnular={handleAnular}
             onReenviarSri={handleReenviarSri}
             onEnviarCorreo={handleEnviarCorreo}

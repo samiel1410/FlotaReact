@@ -3,7 +3,7 @@ import '../../Guias/components/GuiasGrid.css';
 import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
 import { tieneSolicitudAnulacionPendiente } from '../../../utils/anulacionUtils';
 
-export const BoleteriaGrid = ({ data, loading, page, limit, total, onPageChange, onReload, onVisualizarPdf, onImprimir, onAnular, onReenviarSri, onEnviarCorreo, onCambiarFecha, onProbarTasa, currentUserId, reenviandoId }) => {
+export const BoleteriaGrid = ({ data, loading, page, limit, total, onPageChange, onReload, onVisualizarPdf, onImprimir, onDescargarXml, onAnular, onReenviarSri, onEnviarCorreo, onCambiarFecha, onProbarTasa, currentUserId, reenviandoId }) => {
   const [activeMenu, setActiveMenu] = useState(null);
 
   const toggleMenu = (id) => {
@@ -217,6 +217,9 @@ export const BoleteriaGrid = ({ data, loading, page, limit, total, onPageChange,
                         <div className="action-menu">
                           <button onClick={() => { setActiveMenu(null); onVisualizarPdf?.(item); }}><i className="far fa-file-pdf" style={{color: 'red'}}></i> Visualizar Pdf</button>
                           <button onClick={() => { setActiveMenu(null); onImprimir?.(item); }}><i className="fas fa-print" style={{color: 'gray'}}></i> Imprimir</button>
+                          {onDescargarXml && (
+                            <button onClick={() => { setActiveMenu(null); onDescargarXml(item); }}><i className="fas fa-file-code" style={{color: '#7c3aed'}}></i> Descargar XML</button>
+                          )}
                           {Number(item.estado_boleto) !== 3 && Number(item.despacho_realizado) === 1 ? (
                             <div style={{ padding: '6px 10px', fontSize: 11, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6, cursor: 'not-allowed' }}>
                               <i className="fas fa-ban" style={{ color: '#cbd5e1' }}></i>

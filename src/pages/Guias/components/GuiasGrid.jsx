@@ -3,7 +3,7 @@ import './GuiasGrid.css';
 import { clasificarCorreosGuia, describirCorreo } from '../../../utils/emailValidation';
 
 export const GuiasGrid = ({ data, loading, page, limit, total, onPageChange, onReload,
-  onViewPdf, onPrint, onEdit, onCharge, onCharges, onTrack, onAnular, onFacturar,
+  onViewPdf, onPrint, onDescargarXml, onEdit, onCharge, onCharges, onTrack, onAnular, onFacturar,
   onNuevaGuia, onAnularSeleccionadas, onAnularPendientes
 }) => {
   const [activeMenu, setActiveMenu] = useState(null);
@@ -59,6 +59,11 @@ export const GuiasGrid = ({ data, loading, page, limit, total, onPageChange, onR
   };
 
   const canEdit = (item) => getMotivoNoEditable(item) === '';
+
+  const tieneFacturaAsociada = (item) => {
+    const numero = String(item.numero_factura_asociada || '').trim();
+    return numero !== '' && numero !== '-';
+  };
 
   const getBadgeEstadoSri = (estadoFactura) => {
     if (!estadoFactura) {
@@ -231,6 +236,10 @@ export const GuiasGrid = ({ data, loading, page, limit, total, onPageChange, onR
                         <div className="action-menu">
                           {onViewPdf && <button onClick={() => { setActiveMenu(null); onViewPdf(item); }}><i className="far fa-file-pdf" style={{color: 'red'}}></i> Visualizar Pdf</button>}
                           {onPrint && <button onClick={() => { setActiveMenu(null); onPrint(item); }}><i className="fas fa-print" style={{color: 'gray'}}></i> Imprimir</button>}
+                          {onDescargarXml && (tieneFacturaAsociada(item)
+                            ? <button onClick={() => { setActiveMenu(null); onDescargarXml(item); }}><i className="fas fa-file-code" style={{color: '#7c3aed'}}></i> Descargar XML</button>
+                            : <button disabled title="La guía no tiene una factura asociada" style={{opacity: 0.45, cursor: 'not-allowed'}}><i className="fas fa-file-code" style={{color: '#999'}}></i> Descargar XML (sin factura)</button>
+                          )}
                           {onEdit && (canEdit(item)
                             ? <button onClick={() => { setActiveMenu(null); onEdit(item); }}><i className="fas fa-edit" style={{color: '#f39c12'}}></i> Editar</button>
                             : <button disabled title={getMotivoNoEditable(item)} style={{opacity: 0.45, cursor: 'not-allowed'}}><i className="fas fa-edit" style={{color: '#999'}}></i> Editar ({getMotivoNoEditable(item)})</button>

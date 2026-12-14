@@ -6,6 +6,7 @@ import { GuiaService } from '../../services/guia.service';
 import { CONFIG } from '../../config/env';
 import { useAuth } from '../../context/AuthContext';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { obtenerXmlFactura, descargarXml } from '../../utils/xmlUtils';
 import toast from 'react-hot-toast';
 import './GuiasPage.css';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
@@ -135,6 +136,30 @@ export const GuiasPage = () => {
     setPdfUrl(url);
     setPdfShouldShowPrint(false);
     setPdfModalOpen(true);
+  };
+
+  // Descarga el XML de la factura electrónica asociada a la guía.
+  const handleDescargarXml = async (item) => {
+    if (!item?.id_guia) return;
+    const toastId = toast.loading('Generando XML de la factura...');
+    try {
+      const factRes = await GuiaService.autorizadoFacturaPorGuia(item.id_guia);
+      const factura = Array.isArray(factRes?.data) ? factRes.data[0] : null;
+      if (!factura?.id_factura) {
+        toast.error('La guía no tiene una factura asociada para descargar su XML', { id: toastId });
+        return;
+      }
+
+      const data = await obtenerXmlFactura(factura.id_factura);
+      const numeroFactura = item.numero_factura_asociada && item.numero_factura_asociada !== '-'
+        ? item.numero_factura_asociada
+        : (factura.secuencial_factura || `factura-${factura.id_factura}`);
+      descargarXml(data.xml, `Factura-${numeroFactura}.xml`);
+      toast.success('XML descargado correctamente', { id: toastId });
+    } catch (error) {
+      console.error('[Descargar XML guía] Error:', error);
+      toast.error(error?.message || 'No se pudo descargar el XML de la factura', { id: toastId });
+    }
   };
 
   // Abre el selector: GUIA o QR (igual que ExtJS Impresion.js)
@@ -558,6 +583,7 @@ export const GuiasPage = () => {
             onReload={() => loadGuias(filtros, page)}
             onViewPdf={handleViewPdf}
             onPrint={handlePrint}
+            onDescargarXml={handleDescargarXml}
             onEdit={handleEdit}
             onFacturar={handleFacturar}
             onAnular={handleAnular}
