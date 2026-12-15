@@ -6,6 +6,7 @@ import { GuiaNotaVentaService as GuiaService } from '../../services/guiaNotaVent
 import { CONFIG } from '../../config/env';
 import { useAuth } from '../../context/AuthContext';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { evaluarCobroGuia } from '../../utils/cobroGuiaUtils';
 import toast from 'react-hot-toast';
 import './GuiasPage.css';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
@@ -285,7 +286,7 @@ export const GuiasNotaVentaPage = () => {
   const handleCharge = async (item) => {
     try {
       // Verificar que la guía no esté ya cobrada completamente
-      if (item.estado_cobro_guia === 'COBRADA' || parseFloat(item.por_cobrar || 0) <= 0) {
+      if (item.estado_cobro_guia === 'COBRADA' || evaluarCobroGuia(item.por_cobrar, 0).cobrada) {
         toast.success('La nota de venta ya se encuentra cobrada en su totalidad');
         return;
       }

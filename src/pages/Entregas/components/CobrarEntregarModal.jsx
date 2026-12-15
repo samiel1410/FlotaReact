@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { CameraCapture } from './CameraCapture';
 import { validarIdentificacionEntrega, normalizarIdentificacionEntrega } from '../../../utils/identificacionUtils';
+import { evaluarCobroGuia, TOLERANCIA_COBRO_GUIA } from '../../../utils/cobroGuiaUtils';
 import { CONFIG } from '../../../config/env';
 import { EntregaService, abrirPdfEntrega } from '../../../services/entrega.service';
 import { GuiaService } from '../../../services/guia.service';
@@ -74,7 +75,7 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
           return;
         }
         const restante = parseFloat(gInfo.por_cobrar !== undefined ? gInfo.por_cobrar : (gInfo.total_guia || 0)) || 0;
-        if (restante <= 0.001) {
+        if (restante <= TOLERANCIA_COBRO_GUIA) {
           toast.success('La nota de venta ya se encuentra cobrada en su totalidad');
           onClose();
           return;
@@ -113,17 +114,15 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
       }
 
       const totalFactura = parseFloat(factData.total_factura || 0);
-      const restante = totalFactura - cobrado;
+      const { cobrada, saldoPendiente } = evaluarCobroGuia(totalFactura, cobrado);
 
-      // Misma tolerancia que usa el backend: un residuo de punto flotante no
-      // es un saldo pendiente real.
-      if (restante <= 0.001) {
+      if (cobrada) {
         toast.success('La guía ya se encuentra cobrada en su totalidad');
         onClose();
         return;
       }
 
-      const montoStr = restante.toFixed(2);
+      const montoStr = saldoPendiente.toFixed(2);
       // Se muestra/valida el saldo pendiente (no el total histórico), que es
       // lo que realmente se va a cobrar.
       setFacturaData({ ...factData, total_factura: montoStr });

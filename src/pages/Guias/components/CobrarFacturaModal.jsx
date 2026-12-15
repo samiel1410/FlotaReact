@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { api } from '../../../config/axios';
 import { getFormasPago } from '../../../services/formapago.service';
+import { evaluarCobroGuia, TOLERANCIA_COBRO_GUIA } from '../../../utils/cobroGuiaUtils';
 
 /**
  * Modal para cobrar una factura asociada a una guía.
@@ -55,7 +56,7 @@ export const CobrarFacturaModal = ({ guia, onClose, onSuccess, isNotaVenta = fal
             }
             const restante = parseFloat(gInfo.por_cobrar !== undefined ? gInfo.por_cobrar : (gInfo.total_guia || 0));
 
-            if (restante <= 0.001) {
+            if (restante <= TOLERANCIA_COBRO_GUIA) {
               toast.success('La nota de venta ya se encuentra cobrada en su totalidad');
               onClose();
               return;
@@ -103,9 +104,9 @@ export const CobrarFacturaModal = ({ guia, onClose, onSuccess, isNotaVenta = fal
             }
             
             const totalAFacturar = parseFloat(fData.total_factura || 0);
-            const restante = Math.max(0, totalAFacturar - cobrado);
+            const { cobrada, saldoPendiente } = evaluarCobroGuia(totalAFacturar, cobrado);
 
-            if (restante <= 0.001) {
+            if (cobrada) {
               toast.success('La guía ya se encuentra cobrada en su totalidad');
               onClose();
               return;
@@ -113,11 +114,11 @@ export const CobrarFacturaModal = ({ guia, onClose, onSuccess, isNotaVenta = fal
             
             setFacturaData({
               ...fData,
-              total_factura: restante.toFixed(2)
+              total_factura: saldoPendiente.toFixed(2)
             });
             setFormData(prev => ({
               ...prev,
-              monto: restante.toFixed(2)
+              monto: saldoPendiente.toFixed(2)
             }));
           } else {
             toast.error('Esta guía no tiene una factura autorizada para cobrar. Debe facturar la guía primero.');

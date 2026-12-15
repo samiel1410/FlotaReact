@@ -7,6 +7,7 @@ import { CONFIG } from '../../config/env';
 import { useAuth } from '../../context/AuthContext';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
 import { obtenerXmlFactura, descargarXml } from '../../utils/xmlUtils';
+import { evaluarCobroGuia } from '../../utils/cobroGuiaUtils';
 import toast from 'react-hot-toast';
 import './GuiasPage.css';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
@@ -396,7 +397,7 @@ export const GuiasPage = () => {
     try {
       // 0. Verificar que la guía no esté ya cobrada (se usa el saldo real,
       //    no la bandera estado_cobro_guia que puede venir desactualizada)
-      if (parseFloat(item.por_cobrar || 0) <= 0) {
+      if (evaluarCobroGuia(item.por_cobrar, 0).cobrada) {
         toast.success('La guía ya se encuentra cobrada en su totalidad');
         return;
       }

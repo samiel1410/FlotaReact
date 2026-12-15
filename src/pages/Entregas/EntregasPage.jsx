@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 
 import { EntregaService, abrirPdfEntrega } from '../../services/entrega.service';
+import { evaluarCobroGuia } from '../../utils/cobroGuiaUtils';
 import { CobrarEntregarModal } from './components/CobrarEntregarModal';
 import { ConfirmarEntregaModal } from './components/ConfirmarEntregaModal';
 
@@ -188,11 +189,9 @@ export const EntregasPage = ({ isNotaVenta = false }) => {
         console.warn('Error obteniendo suma cobrada:', e);
       }
 
-      const pendiente = totalFactura - cobrado;
+      const { cobrada } = evaluarCobroGuia(totalFactura, cobrado);
 
-      // La factura se redondea a centavos y la suma cobrada puede volver con
-      // error de punto flotante (p. ej. 19 - 18.999999999999996).
-      if (pendiente <= 0.001) {
+      if (cobrada) {
         // No hay cobro pendiente → entrega simple
         setSelectedGuia(guia);
         setModalType('confirmar');

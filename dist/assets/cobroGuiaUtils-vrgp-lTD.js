@@ -1,0 +1,1 @@
+var e=.001,t=e=>{if(e==null||e===``)return 0;let t=Number(e);return Number.isFinite(t)?t:0},n=e=>{let n=t(e);return Math.round((n+Math.sign(n)*2**-52)*100)/100},r=(e,r)=>{let i=Math.max(t(e),0),a=Math.max(t(r),0),o=i<=.001||a+.001>=i;return{cobrada:o,saldoPendiente:o?0:Math.max(n(i-a),0)}};export{r as n,e as t};
