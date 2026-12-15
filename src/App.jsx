@@ -177,7 +177,8 @@ function App() {
           
           {/* Operaciones & Reportes (Dinámicas o Específicas) — key fuerza remount al navegar */}
           <Route path="estadisticas" element={<EstadisticasPage />} />
-          <Route path="ranking-ventas" element={<RankingVentasPage />} />
+          <Route path="ranking-ventas" element={<Navigate to="/ranking-ventas/boleteria" replace />} />
+          <Route path="ranking-ventas/:seccion" element={<RankingVentasPage />} />
           <Route path="reportes" element={<ReportesPage />} />
           <Route path="auditoria" element={<AuditoriaPage />} />
           <Route path="configuracion" element={<ConfiguracionPage />} />

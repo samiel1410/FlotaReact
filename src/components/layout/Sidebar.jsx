@@ -16,7 +16,9 @@ const MENU = [
     icon: 'fas fa-chart-pie',
     items: [
       { to: '/estadisticas', icon: 'fas fa-chart-line', label: 'Estadísticas', permission: 'dashboard.estadisticas' },
-      { to: '/ranking-ventas', icon: 'fas fa-trophy', label: 'Ranking Ventas', permission: 'dashboard.ranking_ventas' },
+      { to: '/ranking-ventas/boleteria', icon: 'fas fa-ticket-alt', label: 'Ranking Boletería', permission: 'dashboard.ranking_ventas' },
+      { to: '/ranking-ventas/encomiendas', icon: 'fas fa-box', label: 'Ranking Encomiendas', permission: 'dashboard.ranking_ventas' },
+      { to: '/ranking-ventas/buses', icon: 'fas fa-bus', label: 'Ventas Buses', permission: 'dashboard.ranking_ventas' },
     ]
   },
   {
