@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { api } from '../config/axios';
 import { CONFIG } from '../config/env';
+import { paginarHtmlEnPaginas } from '../utils/pdfHtmlPaginator';
 
 /** Obtiene la URL base correcta desde la sesión o fallback */
 function getBaseApiUrl() {
@@ -411,25 +412,74 @@ export const reportesService = {
   },
 
   /**
-   * Generar PDF a partir de HTML en el servidor (html-pdf) y descargarlo.
+   * Generar PDF a partir de HTML en el navegador, página por página.
+   * El reporte se divide en bloques que caben en una hoja A4; así html2canvas
+   * nunca recibe un canvas gigantesco (que el navegador devuelve en blanco).
    * @param {string} html - Contenido HTML
    * @param {string} titulo - Título del PDF
    * @param {string} orientation - 'portrait' | 'landscape' (default: 'portrait')
    */
   async generatePdfFromHtml(html, titulo = 'Reporte', orientation = 'portrait') {
     if (!html) throw new Error('No hay contenido para generar el PDF');
-    const result = await this.enqueueAndWait(
-      'html_a_pdf',
-      { html, fileName: titulo, orientation },
-      null,
-      800,
-      300000
-    );
-    if (result?.downloadUrl) {
-      await this.downloadJobFile(result.downloadUrl, result.fileName || `${titulo}.pdf`);
+    try {
+      const { default: jsPDF } = await import('jspdf');
+      const { default: html2canvas } = await import('html2canvas');
+
+      const isLandscape = orientation === 'landscape';
+      const containerWidth = isLandscape ? 1120 : 794;
+      const paginas = paginarHtmlEnPaginas(html, orientation);
+
+      const pdf = new jsPDF(isLandscape ? 'l' : 'p', 'mm', 'a4');
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+
+      for (let i = 0; i < paginas.length; i += 1) {
+        const element = document.createElement('div');
+        element.innerHTML = paginas[i];
+        element.style.position = 'fixed';
+        element.style.left = '-9999px';
+        element.style.top = '0';
+        element.style.width = `${containerWidth}px`;
+        element.style.backgroundColor = '#ffffff';
+        element.style.zIndex = '-1000';
+        document.body.appendChild(element);
+
+        let canvas;
+        try {
+          // Deja que el navegador aplique estilos y layout de la página.
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          canvas = await html2canvas(element, {
+            scale: 1.2,
+            useCORS: true,
+            logging: false,
+            backgroundColor: '#ffffff'
+          });
+        } finally {
+          element.remove();
+        }
+
+        const imgData = canvas.toDataURL('image/jpeg', 0.85);
+        if (i > 0) pdf.addPage();
+
+        let imgWidth = pageWidth;
+        let imgHeight = (canvas.height * imgWidth) / canvas.width;
+        if (imgHeight > pageHeight + 0.5) {
+          // Una sola fila más alta que la hoja: se escala para que no se corte.
+          const factor = pageHeight / imgHeight;
+          const anchoAjustado = imgWidth * factor;
+          imgHeight = pageHeight;
+          pdf.addImage(imgData, 'JPEG', (pageWidth - anchoAjustado) / 2, 0, anchoAjustado, imgHeight);
+        } else {
+          pdf.addImage(imgData, 'JPEG', 0, 0, imgWidth, imgHeight);
+        }
+      }
+
+      pdf.save(`${titulo}.pdf`);
       return { success: true, message: 'PDF generado y descargado correctamente' };
+    } catch (error) {
+      console.error('Error al generar PDF:', error);
+      throw error;
     }
-    throw new Error('No se pudo generar el PDF');
   }
 };
 

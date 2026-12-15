@@ -417,15 +417,16 @@ export const RankingVentasPage = () => {
       const params = { mes, anio };
       if (idSucursal) params.id_sucursal = idSucursal;
 
-      await reportesService.descargarReportePdfEnCola(
-        'ranking_ventas_pdf_file',
-        params,
-        (percent, message) => {
-          toast.loading(`${message || 'Generando PDF...'} ${percent}%`, { id: toastId });
-        },
-        1200,
-        600000
-      );
+      const res = await api.get('/reportes/rankingVentasPdf', { params, responseType: 'text' });
+      const html = typeof res.data === 'string' ? res.data : res.data?.data || '';
+
+      if (!html) {
+        toast.error('No se pudo obtener el reporte', { id: toastId });
+        setPdfGenerando(false);
+        return;
+      }
+
+      await reportesService.generatePdfFromHtml(html, `Ranking_Ventas_${mes}_${anio}`);
       toast.success('PDF descargado correctamente', { id: toastId });
     } catch (err) {
       console.error('Error generando PDF:', err);

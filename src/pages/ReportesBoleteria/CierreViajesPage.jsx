@@ -56,7 +56,7 @@ export const CierreViajesPage = () => {
 
     try {
       await reportesService.descargarReportePdfEnCola(
-        'cierre_viajes_pdf_file',
+        'cierre_viajes_pdf',
         getParams(),
         (percent, message) => setProgress({ percent, message }),
         1200,
