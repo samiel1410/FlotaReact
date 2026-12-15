@@ -60,7 +60,8 @@ export const CierreViajesPage = () => {
         getParams(),
         (percent, message) => setProgress({ percent, message }),
         1200,
-        600000
+        600000,
+        'landscape'
       );
 
       setShowProgress(false);

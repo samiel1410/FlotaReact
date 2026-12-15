@@ -398,14 +398,14 @@ export const reportesService = {
    * Evita rasterizar el HTML en el navegador (html2canvas deja el PDF en blanco
    * cuando el reporte tiene miles de filas).
    */
-  async descargarReportePdfEnCola(tipo, params = {}, onProgress = null, intervalMs = 1200, maxWaitMs = 600000) {
+  async descargarReportePdfEnCola(tipo, params = {}, onProgress = null, intervalMs = 1200, maxWaitMs = 600000, orientation = 'portrait') {
     const result = await this.enqueueAndWait(tipo, params, onProgress, intervalMs, maxWaitMs);
     if (result?.downloadUrl) {
       await this.downloadJobFile(result.downloadUrl, result.fileName || 'Reporte.pdf');
       return result;
     }
     if (result?.html) {
-      await this.generatePdfFromHtml(result.html, result.fileName || 'Reporte', params.orientation || 'portrait');
+      await this.generatePdfFromHtml(result.html, result.fileName || 'Reporte', orientation);
       return result;
     }
     throw new Error('No se pudo generar el PDF del reporte');

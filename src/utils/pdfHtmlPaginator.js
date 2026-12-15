@@ -85,6 +85,8 @@ export function paginarHtmlEnPaginas(html, orientation = 'portrait') {
   const maxAlto = Math.floor(medidas.alto) - 4;
 
   const documento = new DOMParser().parseFromString(htmlTexto, 'text/html');
+  // Los botones/avisos de la vista previa no deben salir en el PDF.
+  Array.from(documento.querySelectorAll('.no-print')).forEach((nodo) => nodo.remove());
   const headHtml = documento.head ? documento.head.innerHTML : '';
   const nodosBody = Array.from(documento.body ? documento.body.childNodes : []).filter((nodo) => (
     esElemento(nodo) || (nodo.nodeType === 3 && nodo.textContent.trim())

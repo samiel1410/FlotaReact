@@ -86,7 +86,8 @@ export const ReporteFacturacionGeneralModal = ({ isOpen, onClose }) => {
           toast.loading(`${message || 'Generando PDF...'} ${percent}%`, { id: toastId });
         },
         1200,
-        600000
+        600000,
+        'landscape'
       );
 
       toast.success(`PDF descargado con éxito (${(result.total || 0).toLocaleString('es-EC')} registros)`, { id: toastId });
