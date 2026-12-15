@@ -77,7 +77,8 @@ export const ReporteFacturacionGeneralModal = ({ isOpen, onClose }) => {
     setProgreso({ percent: 5, message: 'Encolando reporte en segundo plano...' });
     const toastId = toast.loading('Encolando reporte PDF...');
     try {
-      const result = await reportesService.enqueueAndWait(
+      toast.loading('Generando PDF en el servidor...', { id: toastId });
+      const result = await reportesService.descargarReportePdfEnCola(
         'facturas_boleto_pdf',
         filtros,
         (percent, message) => {
@@ -88,14 +89,7 @@ export const ReporteFacturacionGeneralModal = ({ isOpen, onClose }) => {
         600000
       );
 
-      if (result?.html) {
-        toast.loading('Generando y descargando PDF...', { id: toastId });
-        const fileName = `Facturas_Boleto_${filtros.desde || 'desde'}_${filtros.hasta || 'hasta'}`;
-        await reportesService.generatePdfFromHtml(result.html, fileName, 'landscape');
-        toast.success(`PDF descargado con éxito (${(result.total || 0).toLocaleString('es-EC')} registros)`, { id: toastId });
-      } else {
-        toast.error('No se pudo obtener el contenido del reporte', { id: toastId });
-      }
+      toast.success(`PDF descargado con éxito (${(result.total || 0).toLocaleString('es-EC')} registros)`, { id: toastId });
     } catch (err) {
       console.error('Error generando PDF en cola:', err);
       toast.error('Error al procesar reporte: ' + (err.message || 'Error desconocido'), { id: toastId });

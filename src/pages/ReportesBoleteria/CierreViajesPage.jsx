@@ -55,20 +55,16 @@ export const CierreViajesPage = () => {
     setProgress({ percent: 0, message: 'Encolando reporte PDF...' });
 
     try {
-      const result = await reportesService.enqueueAndWait(
-        'cierre_viajes_pdf',
+      await reportesService.descargarReportePdfEnCola(
+        'cierre_viajes_pdf_file',
         getParams(),
-        (percent, message) => setProgress({ percent, message })
+        (percent, message) => setProgress({ percent, message }),
+        1200,
+        600000
       );
 
       setShowProgress(false);
-
-      if (result?.html) {
-        await reportesService.generatePdfFromHtml(result.html, `cierre_viajes_${filtros.fecha_desde}_${filtros.fecha_hasta || filtros.fecha_desde}`);
-        toast.success('PDF descargado correctamente');
-      } else {
-        toast.error('No se pudo generar el PDF');
-      }
+      toast.success('PDF descargado correctamente');
     } catch (error) {
       toast.error(error.message || 'Error al generar PDF');
       setShowProgress(false);

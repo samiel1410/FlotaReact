@@ -370,62 +370,66 @@ export const reportesService = {
 
   // ─── UTILIDADES ──────────────────────────────────────────────────────────
   /**
-   * Generar PDF a partir de HTML
+   * Descarga el archivo generado por un job de la cola (PDF, Excel, etc.).
+   * @param {string} downloadUrl - URL devuelta por el backend (sin prefijo /api)
+   * @param {string} fallbackName - Nombre de archivo si el backend no lo envía
+   */
+  async downloadJobFile(downloadUrl, fallbackName = 'Reporte.pdf') {
+    const endpoint = downloadUrl.startsWith('/api') ? downloadUrl : `/api${downloadUrl}`;
+    const response = await api.get(endpoint, {
+      responseType: 'blob',
+      timeout: 180000
+    });
+    const contentType = response.headers?.['content-type'] || 'application/pdf';
+    const blob = new Blob([response.data], { type: contentType });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fallbackName || 'Reporte.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => window.URL.revokeObjectURL(url), 10000);
+  },
+
+  /**
+   * Encola un reporte que el backend genera como archivo PDF y lo descarga.
+   * Evita rasterizar el HTML en el navegador (html2canvas deja el PDF en blanco
+   * cuando el reporte tiene miles de filas).
+   */
+  async descargarReportePdfEnCola(tipo, params = {}, onProgress = null, intervalMs = 1200, maxWaitMs = 600000) {
+    const result = await this.enqueueAndWait(tipo, params, onProgress, intervalMs, maxWaitMs);
+    if (result?.downloadUrl) {
+      await this.downloadJobFile(result.downloadUrl, result.fileName || 'Reporte.pdf');
+      return result;
+    }
+    if (result?.html) {
+      await this.generatePdfFromHtml(result.html, result.fileName || 'Reporte', params.orientation || 'portrait');
+      return result;
+    }
+    throw new Error('No se pudo generar el PDF del reporte');
+  },
+
+  /**
+   * Generar PDF a partir de HTML en el servidor (html-pdf) y descargarlo.
    * @param {string} html - Contenido HTML
    * @param {string} titulo - Título del PDF
    * @param {string} orientation - 'portrait' | 'landscape' (default: 'portrait')
    */
   async generatePdfFromHtml(html, titulo = 'Reporte', orientation = 'portrait') {
-    try {
-      const { default: jsPDF } = await import('jspdf');
-      const { default: html2canvas } = await import('html2canvas');
-
-      const isLandscape = orientation === 'landscape';
-      const containerWidth = isLandscape ? 1120 : 794;
-
-      const element = document.createElement('div');
-      element.innerHTML = html;
-      element.style.position = 'fixed';
-      element.style.left = '-9999px';
-      element.style.top = '0';
-      element.style.width = `${containerWidth}px`;
-      element.style.backgroundColor = '#ffffff';
-      element.style.zIndex = '-1000';
-      document.body.appendChild(element);
-
-      const canvas = await html2canvas(element, {
-        scale: 1.5,
-        useCORS: true,
-        logging: false,
-        backgroundColor: '#ffffff'
-      });
-
-      const imgData = canvas.toDataURL('image/jpeg', 0.95);
-      const pdf = new jsPDF(isLandscape ? 'l' : 'p', 'mm', 'a4');
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = pageWidth;
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-      let position = 0;
-      pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-      let remainingHeight = imgHeight - pageHeight;
-
-      while (remainingHeight > 0) {
-        position -= pageHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-        remainingHeight -= pageHeight;
-      }
-
-      pdf.save(`${titulo}.pdf`);
-      document.body.removeChild(element);
-
+    if (!html) throw new Error('No hay contenido para generar el PDF');
+    const result = await this.enqueueAndWait(
+      'html_a_pdf',
+      { html, fileName: titulo, orientation },
+      null,
+      800,
+      300000
+    );
+    if (result?.downloadUrl) {
+      await this.downloadJobFile(result.downloadUrl, result.fileName || `${titulo}.pdf`);
       return { success: true, message: 'PDF generado y descargado correctamente' };
-    } catch (error) {
-      console.error('Error al generar PDF:', error);
-      throw error;
     }
+    throw new Error('No se pudo generar el PDF');
   }
 };
 

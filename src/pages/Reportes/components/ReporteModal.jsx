@@ -39,6 +39,17 @@ const COBRADA_OPTS = [
   { id: 'NO COBRADA', nombre: 'NO COBRADAS' },
 ];
 
+const ORIENTACION_PDF_POR_TIPO = {
+  guias_pdf: 'landscape',
+  facturas: 'landscape',
+  comprobantes: 'landscape',
+  guias_despacho: 'landscape',
+  guias_entregadas: 'landscape',
+  egresos_ingresos: 'landscape',
+  cierre_viajes_pdf: 'landscape',
+  guias_por_forma_pago: 'portrait',
+};
+
 const inputClass = 'w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white outline-none transition-all';
 const labelClass = 'block text-xs font-bold text-slate-600 mb-1.5 uppercase tracking-wider';
 
@@ -154,6 +165,7 @@ const ReporteModal = ({ reporte, onClose }) => {
   const { combos, cargarCombos } = useCombos();
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState(null);
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
 
   // Filtros comunes
   const [filters, setFilters] = useState({
@@ -197,7 +209,7 @@ const ReporteModal = ({ reporte, onClose }) => {
         'comprobantes': 'comprobantes_pdf',
         'guias_despacho': 'despacho_pdf',
         'boletos_oficina': 'reporteguias',
-        'guias_entregadas': 'guias_entregadas',
+        'guias_entregadas': 'guias_entregadas_pdf',
         'egresos_ingresos': 'egresos_ingresos',
         'guias_por_forma_pago': 'guias_por_forma_pago',
         'cierre_viajes_pdf': 'cierre_viajes_pdf',
@@ -219,7 +231,7 @@ const ReporteModal = ({ reporte, onClose }) => {
           const result = response.data;
           
           if (result?.html) {
-            setPreview({ html: result.html, title: reporte.title });
+            setPreview({ html: result.html, title: reporte.title, orientation: ORIENTACION_PDF_POR_TIPO[reporte.tipo] || 'portrait' });
             toast.success(`Reporte generado: ${result.total || 0} registros`, { id: toastId });
           } else {
             toast.error('Error al generar el reporte', { id: toastId });
@@ -275,7 +287,7 @@ const ReporteModal = ({ reporte, onClose }) => {
       // ✅ Reporte generado — ahora abrir/descargar
       if (result?.html) {
         // Reporte PDF/HTML → mostrar previsualización
-        setPreview({ html: result.html, title: reporte.title });
+        setPreview({ html: result.html, title: reporte.title, orientation: ORIENTACION_PDF_POR_TIPO[reporte.tipo] || 'portrait' });
         toast.success(`Reporte generado: ${result.total || 0} registros`, { id: toastId });
       } else if (result?.data && (reporte.tipo === 'guias' || reporte.tipo === 'guias_asociados' || reporte.tipo === 'boletos_oficina')) {
         // Reporte Excel → descargar via api.get() con token JWT (no navegación directa)
@@ -353,6 +365,23 @@ const ReporteModal = ({ reporte, onClose }) => {
     });
   };
 
+  // ─── DESCARGAR PDF DE LA VISTA PREVIA ────────────────────────────────
+  const handleDescargarPdfPreview = async () => {
+    if (!preview?.html || descargandoPdf) return;
+    setDescargandoPdf(true);
+    const toastId = `pdf-preview-${Date.now()}`;
+    toast.loading('Generando PDF en el servidor...', { id: toastId });
+    try {
+      await reportesService.generatePdfFromHtml(preview.html, preview.title || 'Reporte', preview.orientation || 'portrait');
+      toast.success('PDF descargado correctamente', { id: toastId });
+    } catch (err) {
+      console.error('Error al generar PDF de la vista previa:', err);
+      toast.error(`Error al generar PDF: ${err.message || 'Error desconocido'}`, { id: toastId });
+    } finally {
+      setDescargandoPdf(false);
+    }
+  };
+
   // ─── CERRAR PREVIEW ──────────────────────────────────────────────────
   if (preview) {
     return (
@@ -371,8 +400,23 @@ const ReporteModal = ({ reporte, onClose }) => {
             </div>
             <div className="flex items-center gap-2">
               <button
+                onClick={handleDescargarPdfPreview}
+                disabled={descargandoPdf}
+                className="px-4 py-2 bg-red-600 text-white text-sm font-bold rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+              >
+                {descargandoPdf ? (
+                  <><i className="fas fa-spinner fa-spin"></i> Generando PDF...</>
+                ) : (
+                  <><i className="fas fa-file-pdf"></i> Descargar PDF</>
+                )}
+              </button>
+              <button
                 onClick={() => {
                   const win = window.open('', '_blank');
+                  if (!win) {
+                    toast.error('El navegador bloqueó la ventana emergente. Permita pop-ups para este sitio.');
+                    return;
+                  }
                   win.document.write(preview.html);
                   win.document.close();
                 }}
