@@ -25,7 +25,12 @@ export const GuiaService = {
     // Enviar como JSON string para evitar que el interceptor convierta a form-urlencoded
     // (que destruye objetos anidados como detalle_guia y comprobante_cobro)
     const response = await api.post('/guia/insertarGuia', JSON.stringify(parametros), {
-      headers: { 'Content-Type': 'application/json' }
+      headers: { 'Content-Type': 'application/json' },
+      // El timeout global de `api` es 10 s. El 15/12/2026 el servidor tardó
+      // 50-252 s por esperas de bloqueo, el navegador abortó a los 10 s y la
+      // cajera reintentó: cada reintento creó una guía duplicada. Se espera
+      // lo mismo que el backend puede tardar como máximo antes de rendirse.
+      timeout: 300000
     });
     return response.data;
   },
