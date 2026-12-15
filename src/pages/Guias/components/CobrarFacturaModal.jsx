@@ -55,7 +55,7 @@ export const CobrarFacturaModal = ({ guia, onClose, onSuccess, isNotaVenta = fal
             }
             const restante = parseFloat(gInfo.por_cobrar !== undefined ? gInfo.por_cobrar : (gInfo.total_guia || 0));
 
-            if (restante <= 0) {
+            if (restante <= 0.001) {
               toast.success('La nota de venta ya se encuentra cobrada en su totalidad');
               onClose();
               return;

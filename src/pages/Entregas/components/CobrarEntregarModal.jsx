@@ -115,7 +115,9 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
       const totalFactura = parseFloat(factData.total_factura || 0);
       const restante = totalFactura - cobrado;
 
-      if (restante <= 0) {
+      // Misma tolerancia que usa el backend: un residuo de punto flotante no
+      // es un saldo pendiente real.
+      if (restante <= 0.001) {
         toast.success('La guía ya se encuentra cobrada en su totalidad');
         onClose();
         return;
