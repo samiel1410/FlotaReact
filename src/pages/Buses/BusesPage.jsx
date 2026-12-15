@@ -184,6 +184,10 @@ export const BusesPage = () => {
     fetchBuses(page, filtros);
   };
 
+  const handleMapaRefresh = () => {
+    fetchBuses(page, filtros);
+  };
+
   const handleDelete = async (bus) => {
     const result = await Swal.fire({
       title: '¿Eliminar Bus?',
@@ -701,6 +705,7 @@ export const BusesPage = () => {
           isOpen={mapaOpen}
           onClose={() => setMapaOpen(false)}
           onSaved={handleMapaSaved}
+          onRefresh={handleMapaRefresh}
         />
       )}
     </div>
