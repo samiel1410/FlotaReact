@@ -4,6 +4,11 @@ import { clienteApi } from '../../../config/axios';
 import { guardarContactoCliente } from '../../../services/clienteDirectorio.service';
 import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
 import {
+  esCorreoGenerico,
+  generarCorreoGenerico,
+  normalizarConfigCorreoGenerico,
+} from '../../../utils/correoGenerico';
+import {
   inferirTipoIdentificacionCliente,
   maxLengthIdentificacion,
   normalizarTipoIdentificacion,
@@ -30,7 +35,12 @@ const TIPO_MODAL_POR_CODIGO = {
 const tipoParaModal = (identificacion, tipo = null) =>
   TIPO_MODAL_POR_CODIGO[inferirTipoIdentificacionCliente(identificacion, tipo)] || 'Cedula';
 
-export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteInicial, identificacionInicial = '', isForcedEdit = false }) => {
+export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteInicial, identificacionInicial = '', isForcedEdit = false, correoGenericoConfig }) => {
+  const configCorreoGenerico = normalizarConfigCorreoGenerico(correoGenericoConfig);
+  const correoGenericoPara = (ident) => generarCorreoGenerico({
+    identificacion: ident,
+    ...configCorreoGenerico,
+  });
   const [tipoIdentificacion, setTipoIdentificacion] = useState('Cedula');
   const [identificacion, setIdentificacion] = useState('');
   const [nombres, setNombres] = useState('');
@@ -57,7 +67,9 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
       setNombres(clienteInicial.nombre_cliente || clienteInicial.nombres || '');
       setDireccion(clienteInicial.direccion_cliente || clienteInicial.direccion || '');
       setCelular(clienteInicial.telefono_cliente || clienteInicial.celular || '');
-      setCorreo(clienteInicial.email_cliente || clienteInicial.correo || '');
+      const correoInicial = clienteInicial.email_cliente || clienteInicial.correo || '';
+      const correoAuto = !correoInicial && configCorreoGenerico.habilitado ? correoGenericoPara(id) : '';
+      setCorreo(correoInicial || correoAuto);
       setFechaNacimiento(clienteInicial.fecha_nacimiento || clienteInicial.fechaNacimiento || '');
       setValidacionId(null);
     } else {
@@ -68,6 +80,7 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
       if (ci) {
         setTipoIdentificacion(tipoParaModal(ci));
         setIdentificacion(ci);
+        if (configCorreoGenerico.habilitado) setCorreo(correoGenericoPara(ci));
       }
     }
   }, [isOpen, clienteInicial, identificacionInicial]);
@@ -84,6 +97,16 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
   };
 
   const esEdicion = !!clienteInicial;
+  const usarCorreoGenerico = Boolean(correo) && esCorreoGenerico(correo, configCorreoGenerico);
+  const correoGenericoPosible = correoGenericoPara(identificacion);
+
+  const actualizarCorreoPorIdentificacion = (valor) => {
+    const auto = correoGenericoPara(valor);
+    if (!auto) return;
+    if (usarCorreoGenerico || (!correo && configCorreoGenerico.habilitado)) {
+      setCorreo(auto);
+    }
+  };
 
   const validarIdentificacion = (tipo, valor) => {
     if (!valor) return null;
@@ -112,6 +135,7 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
     setIdentificacion(val);
     if (effectiveTipo !== tipoIdentificacion) setTipoIdentificacion(effectiveTipo);
     setValidacionId(validarIdentificacion(effectiveTipo, val));
+    actualizarCorreoPorIdentificacion(val);
   };
 
   const handleTipoChange = (e) => {
@@ -121,6 +145,7 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
     setTipoIdentificacion(nuevoTipo);
     setIdentificacion(valor);
     setValidacionId(validarIdentificacion(nuevoTipo, valor));
+    actualizarCorreoPorIdentificacion(valor);
   };
 
   const getMaxLength = () => maxLengthIdentificacion(tipoIdentificacion);
@@ -308,8 +333,29 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
             <label style={{ fontSize: 12, fontWeight: 600, width: 120 }}>Correo:</label>
             <input type="email" value={correo}
               onChange={e => setCorreo(e.target.value)}
+              placeholder={usarCorreoGenerico ? 'Correo genérico' : ''}
               style={{ flex: 1, padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: 4, fontSize: 12 }} />
           </div>
+          {(!correo || usarCorreoGenerico) && (
+            <div style={{ paddingLeft: 128 }}>
+              <label
+                title={correoGenericoPosible ? `Se generará: ${correoGenericoPosible}` : 'Ingrese primero la identificación'}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11,
+                  color: '#0a365d', cursor: correoGenericoPosible ? 'pointer' : 'not-allowed'
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={usarCorreoGenerico}
+                  disabled={!correoGenericoPosible}
+                  onChange={e => setCorreo(e.target.checked ? correoGenericoPosible : '')}
+                  style={{ margin: 0 }}
+                />
+                Usar correo genérico
+              </label>
+            </div>
+          )}
           {correo && !validarCorreo(correo).valido && (
             <div style={{ fontSize: 11, color: '#c0392b', paddingLeft: 128 }}>
               <i className="fas fa-exclamation-triangle" style={{ marginRight: 4 }}></i>

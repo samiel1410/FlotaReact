@@ -358,6 +358,17 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
 
   const validacionCorreoNuevo = validarCorreo(newCliente.correo_cliente, { permitirVacio: true });
   const validacionCorreoEdicionVisual = validarCorreo(editFormData.correo_cliente, { permitirVacio: true });
+  const nuevoCorreoGenerico = correoGenericoPara(newCliente.identificacion_cliente);
+  const usaCorreoGenericoNuevo = Boolean(newCliente.correo_cliente)
+    && Boolean(nuevoCorreoGenerico)
+    && normalizarCorreo(newCliente.correo_cliente).toLowerCase() === nuevoCorreoGenerico;
+  const editCorreoGenerico = correoGenericoPara(editFormData.identificacion_cliente);
+  const usaCorreoGenericoEdit = Boolean(editFormData.correo_cliente)
+    && Boolean(editCorreoGenerico)
+    && normalizarCorreo(editFormData.correo_cliente).toLowerCase() === editCorreoGenerico;
+  const correoGenericoCliente = correoGenericoPara(cliente?.cedula);
+  const clienteUsaCorreoGenerico = Boolean(cliente?.email)
+    && esCorreoGenerico(cliente.email, configCorreoGenerico);
 
   const inputClass = "w-full h-8 px-2 text-xs border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 bg-white text-slate-700";
   const labelClass = "block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1";

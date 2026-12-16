@@ -34,6 +34,11 @@ import { api, clienteApi } from '../../config/axios';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
 import { guardarContactoCliente } from '../../services/clienteDirectorio.service';
 import { validarCorreo } from '../../utils/emailValidation';
+import {
+  esCorreoGenerico,
+  generarCorreoGenerico,
+  normalizarConfigCorreoGenerico,
+} from '../../utils/correoGenerico';
 import { validarDocumentoVenta, validarIdentificacionGuia } from '../../utils/identificacionUtils';
 import { useSocket } from '../../hooks/useSocket';
 import { useAuth } from '../../hooks/useAuth';
@@ -129,6 +134,8 @@ export const NuevoBoletoPage = () => {
   const [descuentoGlobalBoleto, setDescuentoGlobalBoleto] = useState(false);
   const [omitirConfirmacionBoleto, setOmitirConfirmacionBoleto] = useState(false);
   const [permitirConsumidorFinal, setPermitirConsumidorFinal] = useState(true);
+  const [correoGenericoCfg, setCorreoGenericoCfg] = useState(() => normalizarConfigCorreoGenerico());
+  const [usarCorreoGenerico, setUsarCorreoGenerico] = useState(false);
   const [refreshAsientosKey, setRefreshAsientosKey] = useState(0);
   const [asientosPendientes, setAsientosPendientes] = useState({});
 
@@ -246,6 +253,12 @@ export const NuevoBoletoPage = () => {
   useEffect(() => {
     formDataRef.current = formData;
   }, [formData]);
+
+  const generarCorreoPara = (identificacion) => generarCorreoGenerico({
+    identificacion,
+    ...correoGenericoCfg,
+  });
+  const correoGenericoPreview = generarCorreoPara(formData.identificacion);
 
   const marcarActividadReal = useCallback(() => {
     lastRealActionRef.current = Date.now();
@@ -401,6 +414,7 @@ export const NuevoBoletoPage = () => {
           if (cfg.permitir_consumidor_final === 0 || cfg.permitir_consumidor_final === false) {
             setPermitirConsumidorFinal(false);
           }
+          setCorreoGenericoCfg(normalizarConfigCorreoGenerico(cfg));
         }
 
         try {
@@ -473,6 +487,11 @@ export const NuevoBoletoPage = () => {
         const tarifaVal = tarifaDesdeEdad(edad);
 
         identificacionRegistradaRef.current = String(c.identificacion_cliente || '').trim();
+        const correoCliente = c.email_cliente || '';
+        const correoAuto = !correoCliente && correoGenericoCfg.habilitado
+          ? generarCorreoPara(c.identificacion_cliente || documento)
+          : '';
+        setUsarCorreoGenerico(!correoCliente && Boolean(correoAuto));
         setFormData(prev => ({
           ...prev,
           idCliente: c.id_cliente,
@@ -481,13 +500,14 @@ export const NuevoBoletoPage = () => {
           nombres: c.nombre_cliente,
           celular: c.telefono_cliente || '',
           direccion: c.direccion_cliente || '',
-          correo: c.email_cliente || '',
+          correo: correoCliente || correoAuto,
           fechaNacimiento: fechaNac,
           tarifa: tarifaVal,
         }));
         toast.success(`Cliente encontrado: ${c.nombre_cliente}`, { id: toastId });
       } else {
         identificacionRegistradaRef.current = '';
+        setUsarCorreoGenerico(false);
         setFormData(prev => ({ ...prev, idCliente: '', tipoIdentificacion: '', nombres: '', celular: '', direccion: '', correo: '', fechaNacimiento: '', tarifa: 1 }));
         // Toast con acción: permite crear el cliente precargando la identificación buscada
         toast.custom(
@@ -529,6 +549,11 @@ export const NuevoBoletoPage = () => {
       if (res.data?.success && res.data?.total > 0) {
         const c = res.data.data[0];
         identificacionRegistradaRef.current = String(c.identificacion_cliente || '9999999999999').trim();
+        const correoCf = c.email_cliente || '';
+        const correoAutoCf = !correoCf && correoGenericoCfg.habilitado
+          ? generarCorreoPara(c.identificacion_cliente || '9999999999999')
+          : '';
+        setUsarCorreoGenerico(!correoCf && Boolean(correoAutoCf));
         setFormData(prev => ({
           ...prev,
           idCliente: c.id_cliente,
@@ -537,7 +562,7 @@ export const NuevoBoletoPage = () => {
           nombres: c.nombre_cliente || 'CONSUMIDOR FINAL',
           celular: c.telefono_cliente || '9999999999',
           direccion: c.direccion_cliente || 'S/D',
-          correo: c.email_cliente || '',
+          correo: correoCf || correoAutoCf,
           fechaNacimiento: '',
           tarifa: 1,
         }));
@@ -547,6 +572,8 @@ export const NuevoBoletoPage = () => {
     } catch { }
 
     identificacionRegistradaRef.current = '9999999999999';
+    const correoAutoCf = correoGenericoCfg.habilitado ? generarCorreoPara('9999999999999') : '';
+    setUsarCorreoGenerico(Boolean(correoAutoCf));
     setFormData(prev => ({
       ...prev,
       idCliente: 683,
@@ -555,7 +582,7 @@ export const NuevoBoletoPage = () => {
       nombres: 'CONSUMIDOR FINAL',
       celular: '9999999999',
       direccion: 'S/D',
-      correo: '',
+      correo: correoAutoCf,
       fechaNacimiento: '',
       tarifa: 1,
     }));
@@ -1246,6 +1273,7 @@ export const NuevoBoletoPage = () => {
   const limpiarFormulario = () => {
     deseleccionarAsientosActuales();
     identificacionRegistradaRef.current = '';
+    setUsarCorreoGenerico(false);
     setFormData(prev => ({
       idCliente: '',
       // La fecha de viaje es un filtro del operador: se conserva al vender un boleto
@@ -1290,6 +1318,7 @@ export const NuevoBoletoPage = () => {
   // los asientos seleccionados.
   const limpiarParaSiguienteVenta = () => {
     deseleccionarAsientosActuales();
+    setUsarCorreoGenerico(false);
     setFormData(prev => ({
       ...prev,
       idCliente: '',
@@ -1629,7 +1658,8 @@ export const NuevoBoletoPage = () => {
           // Envío automático al correo del cliente (PDF A4 factura + boleto y XML del SRI)
           const correoDestino = (formData.correo || '').trim();
           const validacionCorreoDestino = validarCorreo(correoDestino, { permitirVacio: true });
-          if (correoDestino && validacionCorreoDestino.valido) {
+          const correoEsGenerico = esCorreoGenerico(correoDestino, correoGenericoCfg);
+          if (correoDestino && !correoEsGenerico && validacionCorreoDestino.valido) {
             try {
               const envio = await BoleteriaService.enviarCorreoBoleto(idBoleto, { correo: correoDestino });
               if (envio?.success) {
@@ -1646,7 +1676,7 @@ export const NuevoBoletoPage = () => {
                 { duration: 9000 }
               );
             }
-          } else if (correoDestino) {
+          } else if (correoDestino && !correoEsGenerico) {
             toast(
               `El correo "${correoDestino}" no es válido. El boleto se emitió, pero el comprobante no se envió; corrígelo en Boletería.`,
               { icon: '⚠️', duration: 9000 }
@@ -1681,6 +1711,11 @@ export const NuevoBoletoPage = () => {
     const fechaNac = nuevoCliente.fecha_nacimiento ? new Date(nuevoCliente.fecha_nacimiento).toISOString().split('T')[0] : '';
     const edad = calcularEdad(fechaNac);
     const tarifaVal = tarifaDesdeEdad(edad);
+    const correoCliente = nuevoCliente.email_cliente || '';
+    const correoAuto = !correoCliente && correoGenericoCfg.habilitado
+      ? generarCorreoPara(nuevoCliente.identificacion_cliente)
+      : '';
+    setUsarCorreoGenerico(!correoCliente && Boolean(correoAuto));
     setFormData(prev => ({
       ...prev,
       idCliente: nuevoCliente.id_cliente,
@@ -1689,7 +1724,7 @@ export const NuevoBoletoPage = () => {
       nombres: nuevoCliente.nombre_cliente,
       celular: nuevoCliente.telefono_cliente,
       direccion: nuevoCliente.direccion_cliente,
-      correo: nuevoCliente.email_cliente || '',
+      correo: correoCliente || correoAuto,
       fechaNacimiento: fechaNac,
       tarifa: tarifaVal,
     }));
@@ -1946,9 +1981,25 @@ export const NuevoBoletoPage = () => {
             {/* Datos del Cliente (Factura) */}
             <DatosPasajeroPanel
               formData={formData}
+              usarCorreoGenerico={usarCorreoGenerico}
+              correoGenericoPreview={correoGenericoPreview}
+              onToggleCorreoGenerico={(checked) => {
+                marcarActividadReal();
+                setUsarCorreoGenerico(checked);
+                setFormData(prev => ({
+                  ...prev,
+                  correo: checked ? (generarCorreoPara(prev.identificacion) || prev.correo) : '',
+                }));
+              }}
               onFieldChange={(field, val) => {
                 marcarActividadReal();
-                setFormData(prev => ({ ...prev, [field]: val }));
+                if (field === 'correo') setUsarCorreoGenerico(false);
+                setFormData(prev => {
+                  if (field === 'identificacion' && usarCorreoGenerico) {
+                    return { ...prev, identificacion: val, correo: generarCorreoPara(val) || prev.correo };
+                  }
+                  return { ...prev, [field]: val };
+                });
               }}
               onBuscarCI={(ci) => {
                 marcarActividadReal();
@@ -1957,6 +2008,7 @@ export const NuevoBoletoPage = () => {
               onLimpiarPasajero={() => {
                 marcarActividadReal();
                 identificacionRegistradaRef.current = '';
+                setUsarCorreoGenerico(false);
                 setFormData(prev => ({ ...prev, idCliente: '', identificacion: '', tipoIdentificacion: '', nombres: '', celular: '', direccion: '', correo: '', fechaNacimiento: '', tarifa: 1 }));
               }}
               onConsumidorFinal={handleConsumidorFinal}
@@ -2177,6 +2229,7 @@ export const NuevoBoletoPage = () => {
         clienteInicial={clienteAEditar}
         identificacionInicial={identificacionNuevaCliente}
         isForcedEdit={isForcedEditCliente}
+        correoGenericoConfig={correoGenericoCfg}
       />
       <CambiarBusModal
         isOpen={showCambiarBusModal}

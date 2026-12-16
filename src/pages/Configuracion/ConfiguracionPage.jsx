@@ -9,6 +9,13 @@ import { APARIENCIA_DEFAULT, aplicarApariencia, construirPaleta, normalizarColor
 import { WhatsAppTestForm } from './components/WhatsAppTestForm';
 import { LeyendaEditor } from './components/LeyendaEditor';
 import { CONFIG } from '../../config/env';
+import {
+  CORREO_GENERICO_DEFAULTS,
+  esDominioCorreoGenericoValido,
+  generarCorreoGenerico,
+  limpiarDominioCorreoGenerico,
+  limpiarPrefijoCorreoGenerico,
+} from '../../utils/correoGenerico';
 
 const inputClass = "w-full pl-3 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-100 focus:border-blue-400 outline-none transition-all";
 const labelClass = "block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2";
@@ -148,6 +155,9 @@ export const ConfiguracionPage = () => {
             promesa_pago_tipo_deuda: conf.promesa_pago_tipo_deuda ?? 3,
             color_sidebar: normalizarColor(conf.color_sidebar, APARIENCIA_DEFAULT.sidebar),
             color_header: normalizarColor(conf.color_header, APARIENCIA_DEFAULT.header),
+            correo_generico_habilitado: conf.correo_generico_habilitado === 1 || conf.correo_generico_habilitado === true,
+            correo_generico_prefijo: conf.correo_generico_prefijo || CORREO_GENERICO_DEFAULTS.prefijo,
+            correo_generico_dominio: conf.correo_generico_dominio || CORREO_GENERICO_DEFAULTS.dominio,
           };
           setConfigData(newConf);
           reset(newConf);
@@ -197,6 +207,13 @@ export const ConfiguracionPage = () => {
   const leyendaGuias = watch('leyenda');
   const leyendaGuiaNotaVenta = watch('leyenda_nota_venta');
   const leyendaBoletos = watch('leyenda_boleteria');
+  const prefijoCorreoGenerico = watch('correo_generico_prefijo');
+  const dominioCorreoGenerico = watch('correo_generico_dominio');
+  const ejemploCorreoGenerico = generarCorreoGenerico({
+    identificacion: '1712345678',
+    prefijo: prefijoCorreoGenerico || CORREO_GENERICO_DEFAULTS.prefijo,
+    dominio: dominioCorreoGenerico || CORREO_GENERICO_DEFAULTS.dominio,
+  }) || `cliente1712345678@${CORREO_GENERICO_DEFAULTS.dominio}`;
   const paletaPreview = construirPaleta(colorSidebarPreview, colorHeaderPreview);
 
   const previsualizarColores = (parcial = {}) => {
@@ -358,6 +375,20 @@ export const ConfiguracionPage = () => {
       return;
     }
 
+    const prefijoCorreoGenericoLimpio = limpiarPrefijoCorreoGenerico(data.correo_generico_prefijo)
+      || CORREO_GENERICO_DEFAULTS.prefijo;
+    const dominioCorreoGenericoLimpio = limpiarDominioCorreoGenerico(data.correo_generico_dominio)
+      || CORREO_GENERICO_DEFAULTS.dominio;
+    if (!esDominioCorreoGenericoValido(dominioCorreoGenericoLimpio)) {
+      toast.error('El dominio para el correo genérico no es válido (ejemplo: flotapelileo.com.ec).');
+      return;
+    }
+    data = {
+      ...data,
+      correo_generico_prefijo: prefijoCorreoGenericoLimpio,
+      correo_generico_dominio: dominioCorreoGenericoLimpio,
+    };
+
     setSavingConfig(true);
     try {
       let finalFirmaPath = null;
@@ -419,7 +450,7 @@ export const ConfiguracionPage = () => {
         // Un campo vacío no debe sobrescribir lo que ya está guardado en la base de datos
         if (typeof value === 'string' && value.trim() === '') return acc;
 
-        if (key === 'maneja_leyenda' || key === 'maneja_leyenda_boleteria' || key === 'maneja_leyenda_nota_venta' || key === 'autorizar_factura_sri' || key === 'autorizar_boleto_sri' || key === 'ejecutar_job_sri_automatico' || key === 'habilitar_tasas_ttg' || key === 'enviar_whatsapp' || key === 'descuento_global_boleto' || key === 'omitir_confirmacion_boleto' || key === 'permitir_consumidor_final' || key === 'autocompletar_destinatario_remitente' || key === 'promesa_pago_habilitado' || key === 'retenciones_por_frecuencia') {
+        if (key === 'maneja_leyenda' || key === 'maneja_leyenda_boleteria' || key === 'maneja_leyenda_nota_venta' || key === 'autorizar_factura_sri' || key === 'autorizar_boleto_sri' || key === 'ejecutar_job_sri_automatico' || key === 'habilitar_tasas_ttg' || key === 'enviar_whatsapp' || key === 'descuento_global_boleto' || key === 'omitir_confirmacion_boleto' || key === 'permitir_consumidor_final' || key === 'autocompletar_destinatario_remitente' || key === 'promesa_pago_habilitado' || key === 'retenciones_por_frecuencia' || key === 'correo_generico_habilitado') {
           acc[key] = +!!value;
         } else if (key === 'cobrar_iva_guia' || key === 'imprimir_boucher_guia') {
           acc[key] = value ? 1 : 0;
@@ -900,6 +931,63 @@ export const ConfiguracionPage = () => {
                             Al activar esta opción, al buscar un remitente con envíos previos se carga automáticamente el destinatario del último envío. Al desactivarla, el destinatario debe buscarse manualmente en cada guía.
                           </p>
                         </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 mt-2">
+                    <h3 className="text-sm font-bold text-slate-800 mb-3">
+                      <i className="fas fa-envelope text-sky-600 mr-2"></i>Correo genérico (clientes sin correo)
+                    </h3>
+                    <div className="space-y-3">
+                      <div className="flex items-start gap-3 p-3 bg-sky-50/60 border border-sky-200 rounded-xl">
+                        <input
+                          type="checkbox"
+                          {...register('correo_generico_habilitado')}
+                          id="correo_generico_habilitado"
+                          className="w-4 h-4 text-sky-600 bg-slate-100 border-slate-300 rounded focus:ring-sky-500 mt-0.5 cursor-pointer"
+                        />
+                        <div>
+                          <label htmlFor="correo_generico_habilitado" className="text-sm font-bold text-slate-800 cursor-pointer">
+                            Rellenar automáticamente un correo genérico cuando el cliente no tiene correo
+                          </label>
+                          <p className="text-[11px] text-slate-500 leading-relaxed mt-0.5">
+                            Aplica en Boletería, Encomiendas (guías) y Notas de venta. Al activarlo, si el cliente no tiene correo se llena automáticamente con el correo generado según su identificación. Si lo dejas desactivado, el oficinista igual puede marcar manualmente la casilla "Usar correo genérico" en cada formulario.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className={labelClass}>Prefijo</label>
+                          <input
+                            type="text"
+                            {...register('correo_generico_prefijo')}
+                            className={inputClass}
+                            placeholder={CORREO_GENERICO_DEFAULTS.prefijo}
+                            maxLength={30}
+                          />
+                          <p className="text-[10px] text-slate-400 mt-1">Solo letras y números (ej: cliente).</p>
+                        </div>
+                        <div>
+                          <label className={labelClass}>Dominio</label>
+                          <input
+                            type="text"
+                            {...register('correo_generico_dominio')}
+                            className={inputClass}
+                            placeholder={CORREO_GENERICO_DEFAULTS.dominio}
+                            maxLength={100}
+                          />
+                          <p className="text-[10px] text-slate-400 mt-1">Debe ser un dominio con correo (MX) válido.</p>
+                        </div>
+                      </div>
+
+                      <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
+                        <span className="font-bold text-slate-700">Ejemplo:</span>{' '}
+                        <code className="text-sky-700 font-semibold break-all">{ejemploCorreoGenerico}</code>
+                        <p className="mt-1 text-slate-500">
+                          Se arma con el prefijo, la identificación del cliente (sin guiones ni espacios) y el dominio configurado.
+                        </p>
                       </div>
                     </div>
                   </div>

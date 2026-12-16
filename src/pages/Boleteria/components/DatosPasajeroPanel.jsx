@@ -12,7 +12,10 @@ export const DatosPasajeroPanel = ({
   onOpenCrearCliente,
   onOpenEditarCliente,
   onFechaNacimientoChange,
-  validacionIdentificacion = null
+  validacionIdentificacion = null,
+  usarCorreoGenerico = false,
+  onToggleCorreoGenerico,
+  correoGenericoPreview = ''
 }) => {
   const labelStyle = {
     fontSize: 12,
@@ -205,13 +208,34 @@ export const DatosPasajeroPanel = ({
           <label style={labelStyle}>
             Correo:
           </label>
-          <input
-            type="email"
-            value={formData.correo}
-            onChange={e => onFieldChange('correo', e.target.value)}
-            placeholder="usuario@correo.com"
-            style={inputStyle}
-          />
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <input
+              type="email"
+              value={formData.correo}
+              onChange={e => onFieldChange('correo', e.target.value)}
+              placeholder={usarCorreoGenerico ? 'Correo genérico' : 'usuario@correo.com'}
+              style={{ ...inputStyle, width: '100%' }}
+            />
+            {(!formData.correo || usarCorreoGenerico) && (
+              <label
+                title={correoGenericoPreview ? `Se generará: ${correoGenericoPreview}` : 'Ingrese primero la identificación del cliente'}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 4, fontSize: 10,
+                  color: '#0a365d', cursor: correoGenericoPreview ? 'pointer' : 'not-allowed',
+                  lineHeight: 1.1, whiteSpace: 'nowrap'
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={usarCorreoGenerico}
+                  disabled={!correoGenericoPreview}
+                  onChange={e => onToggleCorreoGenerico?.(e.target.checked)}
+                  style={{ margin: 0, width: 12, height: 12, cursor: correoGenericoPreview ? 'pointer' : 'not-allowed' }}
+                />
+                Usar correo genérico
+              </label>
+            )}
+          </div>
           {validacionCorreo.tieneCorreo && !validacionCorreo.valido && (
             <span
               title={describirCorreo(validacionCorreo)}
