@@ -277,8 +277,6 @@ try {
 
     $hLine = 3.6;
     $pdf->SetXY($margen + 1, $yBox + 1);
-    $pdf->Cell($anchoUtil - 2, $hLine, 'Caja N°: ' . $id_caja, 0, 1, 'L');
-    $pdf->SetX($margen + 1);
     $pdf->Cell($anchoUtil - 2, $hLine, 'Oficinista: ' . $usuario, 0, 1, 'L');
     $pdf->SetX($margen + 1);
     $pdf->Cell($anchoUtil - 2, $hLine, 'Fecha y Hora: ' . $fecha_apertura, 0, 1, 'L');
