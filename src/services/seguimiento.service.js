@@ -24,6 +24,16 @@ export const SeguimientoService = {
   },
 
   /**
+   * Da de baja el ingreso de la guía a una oficina registrado por error.
+   * Solo el Super Administrador puede ejecutarlo.
+   * POST /seguimiento/darDeBajaIngresoOficina
+   */
+  async darDeBajaIngresoOficina(id_seguimiento) {
+    const response = await api.post('/seguimiento/darDeBajaIngresoOficina', { id_seguimiento });
+    return response.data;
+  },
+
+  /**
    * Obtener seguimientos por ID de guía (usado en el modal)
    * GET /seguimiento/seguimientosxguiaselect?id=...&limit=...&page=...
    */

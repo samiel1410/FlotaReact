@@ -228,7 +228,9 @@ try {
     // ─── TIPOS DE COBRO RETENIDOS ────────────────────────────────────────────
     // Misma regla que el retenido que se imprime arriba: despachos del
     // oficinista de la caja, en el período y de viajes con boletos de esta caja.
-    $tipos_cobro = tiposCobroCajaBoleteria($conn, $id_caja, $vals_caja);
+    $filas_retencion = tiposCobroFilasPorDespachos($conn, array_column($despachos, 'id_despacho_viaje'));
+    $tipos_cobro = tiposCobroAgruparDetalle($filas_retencion);
+    $detalle_retencion_despacho = tiposCobroDetallePorDespacho($filas_retencion);
 
     $conn->close();
 
@@ -238,7 +240,11 @@ try {
     $anchoUtil = $anchoPapel - ($margen * 2);
 
     $totalItems = count($egresos_ingresos) + count($despachos) + count($tipos_cobro);
-    $altoEstimado = max(200, 140 + ($totalItems * 4.5));
+    $totalDetallesRetencion = 0;
+    foreach ($despachos as $dDet) {
+        $totalDetallesRetencion += count($detalle_retencion_despacho[(int)$dDet['id_despacho_viaje']] ?? []);
+    }
+    $altoEstimado = max(200, 142 + (($totalItems + $totalDetallesRetencion) * 4.6));
 
     $pdf = new TCPDF('P', 'mm', array($anchoPapel, $altoEstimado), true, 'UTF-8', false);
     $pdf->setFontSubsetting(false);
@@ -251,8 +257,10 @@ try {
     // ─── 1. CABECERA ──────────────────────────────────────────────────
     $pdf->SetY(4);
 
-    $pdf->SetFont('helvetica', 'B', 10.5);
-    $pdf->Cell($anchoUtil, 4.5, strtoupper($razon_social_empresa), 0, 1, 'C');
+    // La razón social es más ancha que el ticket de 80 mm: se imprime con
+    // MultiCell para que se vea el nombre completo (antes se cortaba).
+    $pdf->SetFont('helvetica', 'B', 9.5);
+    $pdf->MultiCell($anchoUtil, 4.0, strtoupper($razon_social_empresa), 0, 'C', false, 1);
 
     if (!empty($ruc_empresa)) {
         $pdf->SetFont('helvetica', '', 7.5);
@@ -260,7 +268,7 @@ try {
     }
 
     $pdf->SetFont('helvetica', 'B', 9.5);
-    $pdf->Cell($anchoUtil, 4.5, 'CAJA BOLETERIA', 0, 1, 'C');
+    $pdf->Cell($anchoUtil, 4.5, 'CAJA BOLETERIA N° ' . $id_caja, 0, 1, 'C');
 
     // ─── 2. CUADRO DE APERTURA Y CIERRE ──────────────────────────────────────
     $pdf->Ln(1);
@@ -269,6 +277,8 @@ try {
 
     $hLine = 3.6;
     $pdf->SetXY($margen + 1, $yBox + 1);
+    $pdf->Cell($anchoUtil - 2, $hLine, 'Caja N°: ' . $id_caja, 0, 1, 'L');
+    $pdf->SetX($margen + 1);
     $pdf->Cell($anchoUtil - 2, $hLine, 'Oficinista: ' . $usuario, 0, 1, 'L');
     $pdf->SetX($margen + 1);
     $pdf->Cell($anchoUtil - 2, $hLine, 'Fecha y Hora: ' . $fecha_apertura, 0, 1, 'L');
@@ -288,7 +298,8 @@ try {
     $diferenciaCaja = round($contadoCaja - $esperadoCaja, 2);
     $estadoCaja = abs($diferenciaCaja) < 0.01 ? 'CUADRADO' : ($diferenciaCaja > 0 ? 'SOBRANTE' : 'FALTANTE');
     $pdf->SetFont('helvetica', '', 7.5);
-    $pdf->Cell(
+    // MultiCell para que el estado del cuadre no se corte en el borde derecho.
+    $pdf->MultiCell(
         $anchoUtil - 2,
         $hLine,
         'ESPERADO: $' . number_format($esperadoCaja, 2)
@@ -296,8 +307,9 @@ try {
             . ' | DIF: $' . number_format($diferenciaCaja, 2)
             . ' ' . $estadoCaja,
         0,
-        1,
-        'L'
+        'L',
+        false,
+        1
     );
 
     $altoBox = ($pdf->GetY() - $yBox) + 1;
@@ -357,6 +369,21 @@ try {
             $lbl = 'D#' . $d['id_despacho_viaje'] . ' V#' . $d['id_viaje'] . ' U' . ($d['disco_buses'] ?? '-');
             $pdf->Cell($wDesp, 3.6, $lbl, 0, 0, 'L');
             $pdf->Cell($wRet, 3.6, '$' . number_format($d['retenido'], 2), 0, 1, 'R');
+
+            // Desglose de lo retenido en este despacho: a qué conceptos
+            // corresponde el valor de la columna RETENIDO.
+            $detallesDesp = $detalle_retencion_despacho[(int)$d['id_despacho_viaje']] ?? [];
+            if (count($detallesDesp) > 0) {
+                $pdf->SetFont('helvetica', '', 6.2);
+                foreach ($detallesDesp as $detDesp) {
+                    $unidadDet = tiposCobroNormalizarUnidad($detDesp['unidad'] ?? ($d['disco_buses'] ?? ''));
+                    $textoDet = $detDesp['concepto'] . ($unidadDet !== '' ? ' U' . $unidadDet : '')
+                        . ' — $' . number_format((float)$detDesp['monto'], 2);
+                    $pdf->SetX($margen + 1);
+                    $pdf->MultiCell($anchoUtil - 2, 3.0, '   • ' . $textoDet, 0, 'L', false, 1);
+                }
+                $pdf->SetFont('helvetica', '', 7);
+            }
         }
 
         $pdf->SetFont('helvetica', 'B', 7.5);

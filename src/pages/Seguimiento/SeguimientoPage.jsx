@@ -7,6 +7,12 @@ import { useAuth } from '../../context/AuthContext';
 import { SeguimientoService } from '../../services/seguimiento.service';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import {
+  esEstadoEntregado,
+  esEstadoIngresoOficina,
+  esSuperAdminUsuario,
+  puedeDarDeBajaIngresoOficina,
+} from './seguimientoUtils';
 
 const PAGE_SIZE = 15;
 
@@ -26,9 +32,6 @@ const getEstadoBadge = (value) => {
   const v = String(value);
   return ESTADO_MAP[v] || { label: v || '-', color: 'bg-slate-100 text-slate-600' };
 };
-
-/** El estado 3 es el que registra el sistema al entregar; el 10 se mantiene por compatibilidad. */
-const esEstadoEntregado = (value) => ['3', '10'].includes(String(value));
 
 /** Formatea número de guía con guiones automáticos: XXX-XXX-XXXXXXXXX (3-3-9) */
 const formatNumeroGuia = (value) => {
@@ -62,6 +65,7 @@ const formatFecha = (fecha) => {
 
 export const SeguimientoPage = ({ isNotaVenta = false }) => {
   const { user } = useAuth();
+  const esSuperAdmin = esSuperAdminUsuario(user);
   const [numeroGuia, setNumeroGuia] = useState('');
   const [resultados, setResultados] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -129,6 +133,20 @@ export const SeguimientoPage = ({ isNotaVenta = false }) => {
       ubicacion: guiaInfo?.oficina_llegada || seguimientoLlegada?.ubicacion_seguimiento || '',
     };
   }, [guiaInfo, resultados]);
+
+  const guiaEntregada = useMemo(
+    () => resultados.some((r) => esEstadoEntregado(r.estado_seguimiento)),
+    [resultados]
+  );
+
+  const puedeDarDeBajaIngreso = (record) =>
+    puedeDarDeBajaIngresoOficina({
+      user,
+      record,
+      isNotaVenta,
+      guiaAnulada: Boolean(guiaInfo?.anulada),
+      guiaEntregada,
+    });
 
   const apiEndpoint = isNotaVenta ? '/seguimiento_nota_venta' : '/seguimiento';
 
@@ -352,7 +370,55 @@ export const SeguimientoPage = ({ isNotaVenta = false }) => {
   };
 
   const handleEliminar = async (record) => {
-    if (!esEstadoEntregado(record.estado_seguimiento)) {
+    const esEntregado = esEstadoEntregado(record.estado_seguimiento);
+    const esIngresoOficina = esEstadoIngresoOficina(record.estado_seguimiento);
+
+    if (esIngresoOficina && !esEntregado) {
+      if (!esSuperAdmin || isNotaVenta) {
+        toast.error('Solo el Super Administrador puede dar de baja un ingreso a oficina');
+        return;
+      }
+      if (guiaInfo?.anulada) {
+        toast.error('La guía está anulada y no admite cambios');
+        return;
+      }
+      if (guiaEntregada) {
+        toast.error('La guía ya fue entregada; no se puede dar de baja el ingreso');
+        return;
+      }
+
+      const ubicacion = record.ubicacion_seguimiento ? ` en ${record.ubicacion_seguimiento}` : '';
+      const confirm = await Swal.fire({
+        title: '¿Dar de baja el ingreso a oficina?',
+        text: `Se dará de baja el ingreso registrado${ubicacion}. La guía quedará pendiente de ingreso para que pueda registrarse nuevamente en la oficina correcta.`,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: 'Sí, dar de baja',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#d33',
+      });
+
+      if (!confirm.isConfirmed) return;
+
+      setProcesando(true);
+      try {
+        const res = await SeguimientoService.darDeBajaIngresoOficina(record.id_seguimiento);
+        if (res?.success) {
+          toast.success(res.message || 'Ingreso a oficina dado de baja');
+          handleBuscar(guiaInfo?.numero_guia || numeroGuia);
+        } else {
+          toast.error(res?.message || res?.error || 'No se pudo dar de baja el ingreso');
+        }
+      } catch (err) {
+        console.error('[Seguimiento] Error al dar de baja el ingreso:', err);
+        toast.error(err?.response?.data?.message || 'Error al dar de baja el ingreso a oficina');
+      } finally {
+        setProcesando(false);
+      }
+      return;
+    }
+
+    if (!esEntregado) {
       toast.error('Solo se pueden eliminar los seguimientos con estado ENTREGADO');
       return;
     }
@@ -668,7 +734,21 @@ export const SeguimientoPage = ({ isNotaVenta = false }) => {
                   <tbody className="divide-y divide-slate-100">
                     {resultadosPaginados.map((r, idx) => {
                       const badge = getEstadoBadge(r.estado_seguimiento);
-                      const puedeEliminar = esEstadoEntregado(r.estado_seguimiento);
+                      const esEntregado = esEstadoEntregado(r.estado_seguimiento);
+                      const esIngresoOficina = esEstadoIngresoOficina(r.estado_seguimiento);
+                      const puedeBajaIngreso = puedeDarDeBajaIngreso(r);
+                      const puedeEliminar = esEntregado || puedeBajaIngreso;
+                      const tituloAccion = esEntregado
+                        ? 'Eliminar seguimiento'
+                        : puedeBajaIngreso
+                          ? 'Dar de baja ingreso a oficina (Super Administrador)'
+                          : esIngresoOficina && !isNotaVenta
+                            ? !esSuperAdmin
+                              ? 'Solo el Super Administrador puede dar de baja un ingreso a oficina'
+                              : guiaEntregada
+                                ? 'La guía ya fue entregada'
+                                : 'La guía está anulada y no admite cambios'
+                            : 'Solo se puede eliminar en estado ENTREGADO';
                       return (
                         <tr key={r.id_seguimiento || idx} className="hover:bg-slate-50 transition-colors">
                           <td className="px-4 py-3 font-mono text-slate-700 font-medium text-xs">
@@ -697,11 +777,11 @@ export const SeguimientoPage = ({ isNotaVenta = false }) => {
                           <td className="px-4 py-3 text-center">
                             <button
                               onClick={() => handleEliminar(r)}
-                              disabled={!puedeEliminar}
-                              title={puedeEliminar ? 'Eliminar seguimiento' : 'Solo se puede eliminar en estado ENTREGADO'}
+                              disabled={!puedeEliminar || procesando}
+                              title={tituloAccion}
                               className={`p-1.5 rounded-md transition-colors ${
                                 puedeEliminar
-                                  ? 'text-red-500 hover:bg-red-50 hover:text-red-700 cursor-pointer'
+                                  ? 'text-red-500 hover:bg-red-50 hover:text-red-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
                                   : 'text-slate-300 cursor-not-allowed'
                               }`}
                             >

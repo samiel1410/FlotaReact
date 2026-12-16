@@ -184,7 +184,9 @@ try {
     // Misma regla que saldoCajaBoleteria: despachos del oficinista dueño de la
     // caja, dentro de apertura -> cierre y de viajes con boletos vendidos en
     // ESTA caja. Así el desglose cuadra con lo que realmente se le retiene.
-    $tipos_cobro = tiposCobroCajaBoleteria($conn, $id_caja, $caja);
+    $filas_retencion = tiposCobroFilasPorDespachos($conn, array_column($despachos, 'id_despacho_viaje'));
+    $tipos_cobro = tiposCobroAgruparDetalle($filas_retencion);
+    $detalle_retencion_despacho = tiposCobroDetallePorDespacho($filas_retencion);
 
     // ─── BONOS DEL OFICINISTA (período de la caja) ───────────────────────────
     // Mismo período apertura -> cierre: el turno nocturno emite bonos después
@@ -246,7 +248,7 @@ try {
     // contenido del documento (p. ej. al pasar el cierre a período 24 h).
     $datosHash = md5(json_encode([
         'v2-periodo-caja',
-        'v3-tipos-cobro',
+        'v5-tipos-cobro-unidad-desglose',
         $id_caja, $oficinista, $apertura_dt, $cierre_dt, count($despachos), $tot_facturado, $tot_retenido,
         $tot_cuota, $tot_multas, $tot_otros, $tot_devolucion, $tot_bonos, $tot_ingresos, $tot_egresos,
         md5(json_encode($tipos_cobro)),
@@ -352,6 +354,21 @@ try {
             foreach ($vals as $i => $v) {
                 $align = ($i >= 4) ? 'R' : 'C';
                 $pdf->Cell($c[$i], 5, $v, 1, ($i === count($vals) - 1) ? 1 : 0, $align);
+            }
+
+            // Detalle de los conceptos que componen el retenido del despacho.
+            $detallesDesp = $detalle_retencion_despacho[(int)$d['id_despacho_viaje']] ?? [];
+            if (count($detallesDesp) > 0) {
+                $partesDet = [];
+                foreach ($detallesDesp as $detDesp) {
+                    $unidadDet = tiposCobroNormalizarUnidad($detDesp['unidad'] ?? ($d['disco_buses'] ?? ''));
+                    $partesDet[] = $detDesp['concepto']
+                        . ($unidadDet !== '' ? ' U' . $unidadDet : '')
+                        . ' $' . number_format((float)$detDesp['monto'], 2);
+                }
+                $pdf->SetFont('helvetica', '', 6.2);
+                $pdf->MultiCell($anchoUtil, 4.2, '   Retenciones del despacho: ' . implode('  +  ', $partesDet), 1, 'L', false, 1);
+                $pdf->SetFont('helvetica', '', 6.5);
             }
         }
     }

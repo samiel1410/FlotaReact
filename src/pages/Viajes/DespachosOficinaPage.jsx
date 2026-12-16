@@ -37,12 +37,13 @@ const hoyLocal = () => {
 };
 
 export const DespachosOficinaPage = () => {
-  const { user } = useAuth();
+  const { user, alcanceSoloPropios } = useAuth();
   const today = useMemo(() => hoyLocal(), []);
-  const isAdmin = user?.id_fkrol_usuario == 1 || user?.id_fkrol_usuario == 2 || user?.id_fkrol_usuario == 5
-    || user?.id_rol == 1 || user?.id_rol == 2 || user?.id_rol == 5
-    || user?.rol == 1 || user?.rol == 2 || user?.rol == 5
-    || user?.rol_usuario == 1 || user?.rol_usuario == 2 || user?.rol_usuario == 5;
+  // El alcance configurado en el rol manda: los perfiles con alcance "todos"
+  // (Gerencia, Secretaría, administradores...) pueden filtrar por cualquier
+  // oficina; los demás solo ven e imprimen sus propios despachos.
+  const soloPropios = alcanceSoloPropios('despachos');
+  const puedeElegirOficina = !soloPropios;
 
   const [tab, setTab] = useState('despachos');
   const [filtros, setFiltros] = useState({
@@ -71,7 +72,7 @@ export const DespachosOficinaPage = () => {
       try {
         const [bRes, sRes] = await Promise.all([
           ViajesService.getBuses(),
-          isAdmin ? api.get('/sucursal/sucursalListar') : Promise.resolve(null),
+          puedeElegirOficina ? api.get('/sucursal/sucursalListar') : Promise.resolve(null),
         ]);
         if (bRes?.success) setBuses(bRes.data || []);
         if (sRes?.data) setSucursales(sRes.data.data || []);
@@ -80,7 +81,7 @@ export const DespachosOficinaPage = () => {
       }
     };
     loadCombos();
-  }, [isAdmin]);
+  }, [puedeElegirOficina]);
 
   // ── Reporte imprimible (PDF) con los filtros aplicados ───────
   const imprimirReporte = useCallback(() => {
@@ -89,7 +90,7 @@ export const DespachosOficinaPage = () => {
     params.set('fecha_fin', aplicados.fecha_fin || aplicados.fecha_inicio || today);
     if (aplicados.id_bus) params.set('id_bus', aplicados.id_bus);
     if (aplicados.q) params.set('q', aplicados.q);
-    if (isAdmin) {
+    if (puedeElegirOficina) {
       if (aplicados.id_sucursal) params.set('id_sucursal', aplicados.id_sucursal);
     } else {
       // Los perfiles sin alcance global solo imprimen sus propios despachos.
@@ -98,7 +99,7 @@ export const DespachosOficinaPage = () => {
       if (idUsuario) params.set('id_usuario', String(idUsuario));
     }
     window.open(buildPdfUrl(`/php/pdfDespachosOficina.php?${params.toString()}`), '_blank', 'noopener');
-  }, [aplicados, isAdmin, today, user]);
+  }, [aplicados, puedeElegirOficina, today, user]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -217,7 +218,7 @@ export const DespachosOficinaPage = () => {
                 }}
               />
             </div>
-            {isAdmin && (
+            {puedeElegirOficina && (
               <div className="lg:col-span-2">
                 <label className={labelCls}>Oficina</label>
                 <SearchableSelect
@@ -228,7 +229,7 @@ export const DespachosOficinaPage = () => {
                 />
               </div>
             )}
-            <div className={isAdmin ? 'lg:col-span-2' : 'lg:col-span-3'}>
+            <div className={puedeElegirOficina ? 'lg:col-span-2' : 'lg:col-span-3'}>
               <label className={labelCls}>Bus</label>
               <SearchableSelect
                 options={buses.map((b) => ({

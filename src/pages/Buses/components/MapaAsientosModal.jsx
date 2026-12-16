@@ -2,6 +2,18 @@ import { useState, useEffect, useRef } from 'react';
 import { api } from '../../../config/axios';
 import toast from 'react-hot-toast';
 import Swal from 'sweetalert2';
+import {
+  TEMPLATE_STORAGE_KEY,
+  TEMPLATE_MIGRATION_KEY,
+  normalizarConfigAsientos,
+  configsAsientosIguales,
+  normalizarPlantilla,
+  detallePlantilla,
+  etiquetaPlantilla,
+  buscarPlantillaPorNombre,
+  buscarPlantillaSimilar,
+  resolverPlantillaParaMapa,
+} from '../utils/mapaAsientosUtils';
 
 const CELL_TYPES = {
   asiento: { label: 'Asiento', color: '#5fa2dd' },
@@ -10,56 +22,6 @@ const CELL_TYPES = {
   escalera: { label: 'Escalera', color: '#17a2b8', icon: 'ESC' },
   puerta: { label: 'Puerta', color: '#6c757d', icon: 'PTR' },
   chofer: { label: 'Chofer', color: '#343a40' },
-};
-
-const TEMPLATE_KEY = 'plantillas_asientos';
-
-const normalizarConfigAsientos = (config) => {
-  let parsed = config;
-  if (typeof config === 'string') {
-    try { parsed = JSON.parse(config); } catch { return null; }
-  }
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.pisos)) return null;
-  return {
-    gridWidth: Number(parsed.gridWidth) || 12,
-    gridHeight: Number(parsed.gridHeight) || 12,
-    pisos: parsed.pisos.map((piso) => {
-      const ordenado = {};
-      Object.keys(piso || {}).sort().forEach((key) => {
-        const match = key.match(/^(?:cell|mc)_(\d+)_(\d+)_(\d+)$/);
-        const newKey = match ? `mc_${match[1]}_${match[2]}_${match[3]}` : key;
-        const valor = piso[key];
-        if (valor && typeof valor === 'object' && !Array.isArray(valor)) {
-          const celda = {};
-          Object.keys(valor).sort().forEach((campo) => { celda[campo] = valor[campo]; });
-          ordenado[newKey] = celda;
-        } else {
-          ordenado[newKey] = valor;
-        }
-      });
-      return ordenado;
-    }),
-  };
-};
-
-const serializarConfigAsientos = (config) => {
-  const normalizada = normalizarConfigAsientos(config);
-  return normalizada ? JSON.stringify(normalizada) : null;
-};
-
-const configsAsientosIguales = (a, b) => {
-  const ca = serializarConfigAsientos(a);
-  const cb = serializarConfigAsientos(b);
-  return !!ca && ca === cb;
-};
-
-const normalizarPlantilla = (t) => {
-  if (!t) return null;
-  const config = normalizarConfigAsientos(t.config);
-  if (!config) return null;
-  const id = t.id ?? t.id_plantilla_asientos;
-  if (id === undefined || id === null) return null;
-  return { id, nombre: String(t.nombre || '').trim(), config };
 };
 
 const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
@@ -114,13 +76,22 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
         }
       } catch { }
     }
+    if (!configBus) {
+      const mapaVacio = { gridWidth: 12, gridHeight: 12, pisos: [{}] };
+      mapaRef.current = mapaVacio;
+      setMapaData(mapaVacio);
+      setNumPisos(1);
+      setGridWidth(12);
+      setGridHeight(12);
+      setCurrentPiso(0);
+    }
 
     const plantillaIdBus = bus?.id_fkplantilla_asientos ? Number(bus.id_fkplantilla_asientos) : null;
     setSelectedTemplateId(plantillaIdBus);
 
     // Copia local inmediata para evitar el parpadeo mientras responde el servidor
     try {
-      const stored = localStorage.getItem(TEMPLATE_KEY);
+      const stored = localStorage.getItem(TEMPLATE_STORAGE_KEY);
       if (stored) setTemplates((JSON.parse(stored) || []).map(normalizarPlantilla).filter(Boolean));
     } catch { }
 
@@ -139,32 +110,43 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
 
       let plantillasLocales = [];
       try {
-        const stored = localStorage.getItem(TEMPLATE_KEY);
+        const stored = localStorage.getItem(TEMPLATE_STORAGE_KEY);
         if (stored) plantillasLocales = (JSON.parse(stored) || []).map(normalizarPlantilla).filter(Boolean);
       } catch { }
 
-      // Migra al servidor las plantillas que sólo existían en este navegador
-      if (servidorOk && plantillasLocales.length > 0) {
-        let migradas = false;
-        for (const local of plantillasLocales) {
-          const nombreLocal = String(local.nombre || '').trim();
-          if (!nombreLocal) continue;
-          const yaExiste = plantillasServidor.some(t => String(t.nombre || '').trim().toLowerCase() === nombreLocal.toLowerCase());
-          if (yaExiste) continue;
-          try {
-            const r = await api.post('/buses/guardarPlantillaAsientos', { nombre: nombreLocal, config: local.config });
-            if (r.data?.success) migradas = true;
-          } catch (err) {
-            console.error('Error migrando plantilla local:', err);
+      let migracionMarcada = false;
+      try { migracionMarcada = localStorage.getItem(TEMPLATE_MIGRATION_KEY) === '1'; } catch { }
+
+      // Sólo se migra la copia local la primera vez que el servidor no tiene
+      // plantillas. Así no se re-crean plantillas viejas en cada navegador ni
+      // al renombrar o eliminar una plantilla ya compartida.
+      if (servidorOk && !migracionMarcada) {
+        let migracionCompleta = true;
+        if (plantillasServidor.length === 0 && plantillasLocales.length > 0) {
+          let migradas = false;
+          for (const local of plantillasLocales) {
+            const nombreLocal = String(local.nombre || '').trim();
+            if (!nombreLocal) continue;
+            try {
+              const r = await api.post('/buses/guardarPlantillaAsientos', { nombre: nombreLocal, config: local.config });
+              if (r.data?.success) migradas = true;
+              else migracionCompleta = false;
+            } catch (err) {
+              migracionCompleta = false;
+              console.error('Error migrando plantilla local:', err);
+            }
+          }
+          if (migradas) {
+            try {
+              const res = await api.get('/buses/plantillasAsientos');
+              if (res.data?.success && Array.isArray(res.data.data)) {
+                plantillasServidor = res.data.data.map(normalizarPlantilla).filter(Boolean);
+              }
+            } catch { }
           }
         }
-        if (migradas) {
-          try {
-            const res = await api.get('/buses/plantillasAsientos');
-            if (res.data?.success && Array.isArray(res.data.data)) {
-              plantillasServidor = res.data.data.map(normalizarPlantilla).filter(Boolean);
-            }
-          } catch { }
+        if (migracionCompleta) {
+          try { localStorage.setItem(TEMPLATE_MIGRATION_KEY, '1'); } catch { }
         }
       }
 
@@ -172,10 +154,13 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
 
       const listaFinal = servidorOk ? plantillasServidor : plantillasLocales;
       setTemplates(listaFinal);
-      try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(listaFinal)); } catch { }
+      try { localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(listaFinal)); } catch { }
 
       if (plantillaIdBus) {
-        setSelectedTemplateId(plantillaIdBus);
+        const idValido = configBus
+          ? resolverPlantillaParaMapa(configBus, plantillaIdBus, listaFinal)
+          : null;
+        setSelectedTemplateId(idValido);
       } else if (configBus) {
         const coincidencia = listaFinal.find(t => configsAsientosIguales(t.config, configBus));
         setSelectedTemplateId(coincidencia ? coincidencia.id : null);
@@ -349,33 +334,63 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
     toast.success('Asientos numerados');
   }
 
+  function configuracionActual() {
+    const totalPisos = Math.max(1, parseInt(numPisos, 10) || 1);
+    return normalizarConfigAsientos({
+      gridWidth,
+      gridHeight,
+      pisos: Array.from({ length: totalPisos }, (_, i) => ({ ...(mapaData.pisos[i] || {}) })),
+    });
+  }
+
   async function guardarPlantilla() {
+    const plantillaActual = selectedTemplateId !== null && selectedTemplateId !== undefined
+      ? templates.find(t => String(t.id) === String(selectedTemplateId))
+      : null;
     const { value: nombreIngresado } = await Swal.fire({
       title: 'Nombre de la plantilla',
       input: 'text',
       inputLabel: 'Nombre de la plantilla:',
+      inputValue: plantillaActual?.nombre || '',
       showCancelButton: true,
       confirmButtonText: 'Guardar',
       cancelButtonText: 'Cancelar',
       inputValidator: (value) => { if (!value || !value.trim()) return 'Debe ingresar un nombre'; }
     });
-    const nombre = String(nombreIngresado || '').trim();
+    const nombre = String(nombreIngresado || '').trim().replace(/\s+/g, ' ');
     if (!nombre) return;
 
-    const existente = templates.find(t => String(t.nombre || '').trim().toLowerCase() === nombre.toLowerCase());
-    if (existente) {
+    let plantillaObjetivo = buscarPlantillaPorNombre(nombre, templates);
+    if (plantillaObjetivo) {
       const confirmReplace = await Swal.fire({
         title: '¿Reemplazar?',
-        text: `Ya existe una plantilla con el nombre "${nombre}". ¿Actualizarla y aplicar los cambios a todos los buses que la usan?`,
+        text: `Ya existe una plantilla con el nombre "${plantillaObjetivo.nombre}". ¿Actualizarla y aplicar los cambios a todos los buses que la usan?`,
         icon: 'question',
         showCancelButton: true,
         confirmButtonText: 'Sí, reemplazar',
         cancelButtonText: 'Cancelar'
       });
       if (!confirmReplace.isConfirmed) return;
+    } else {
+      const similar = buscarPlantillaSimilar(nombre, templates);
+      if (similar) {
+        const decision = await Swal.fire({
+          title: '¿Reemplazar plantilla parecida?',
+          text: `Ya existe una plantilla con un nombre muy parecido: "${similar.nombre}" (${detallePlantilla(similar)}). ¿Deseas reemplazarla en lugar de crear una plantilla nueva?`,
+          icon: 'question',
+          showCancelButton: true,
+          showDenyButton: true,
+          confirmButtonText: 'Sí, reemplazar',
+          denyButtonText: 'Crear nueva',
+          cancelButtonText: 'Cancelar'
+        });
+        if (decision.isDismissed) return;
+        if (decision.isConfirmed) plantillaObjetivo = similar;
+        else if (decision.isDenied) plantillaObjetivo = null;
+      }
     }
 
-    const config = normalizarConfigAsientos({ gridWidth, gridHeight, pisos: mapaData.pisos.map(p => ({ ...p })) });
+    const config = configuracionActual();
     if (!config) {
       toast.error('La configuración del mapa no es válida');
       return;
@@ -383,7 +398,7 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
 
     try {
       const res = await api.post('/buses/guardarPlantillaAsientos', {
-        id_plantilla_asientos: existente?.id,
+        id_plantilla_asientos: plantillaObjetivo?.id,
         nombre,
         config,
       });
@@ -409,9 +424,9 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
         }
       }
       setTemplates(listaActualizada);
-      try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(listaActualizada)); } catch { }
+      try { localStorage.setItem(TEMPLATE_STORAGE_KEY, JSON.stringify(listaActualizada)); } catch { }
 
-      const idGuardada = res.data.id_plantilla_asientos ?? res.data.data?.id_plantilla_asientos ?? existente?.id;
+      const idGuardada = res.data.id_plantilla_asientos ?? res.data.data?.id_plantilla_asientos ?? plantillaObjetivo?.id;
       if (idGuardada !== undefined && idGuardada !== null) {
         setSelectedTemplateId(idGuardada);
       }
@@ -455,6 +470,19 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
     cargarPlantilla(plantilla.config);
   }
 
+  function aplicarPlantillaSeleccionada() {
+    if (selectedTemplateId === null || selectedTemplateId === undefined) {
+      toast.error('Seleccione una plantilla');
+      return;
+    }
+    const plantilla = templates.find(t => String(t.id) === String(selectedTemplateId));
+    if (!plantilla) {
+      toast.error('La plantilla seleccionada no está disponible');
+      return;
+    }
+    cargarPlantilla(plantilla.config);
+  }
+
   async function guardarMapa() {
     // Validar que el bus tenga conductor y auxiliar asignados
     if (!bus.id_fkpersonal_buses || bus.id_fkpersonal_buses === '' || bus.id_fkpersonal_buses === '0') {
@@ -466,17 +494,26 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
       return;
     }
 
+    const configMapa = configuracionActual();
+    if (!configMapa) {
+      toast.error('La configuración del mapa no es válida');
+      return;
+    }
+    const idPlantilla = resolverPlantillaParaMapa(configMapa, selectedTemplateId, templates);
+
     setSaving(true);
     try {
       const payload = {
         ...bus,
-        pisos_buses: numPisos,
+        pisos_buses: configMapa.pisos.length,
         estado_buses: bus.estado_buses ? '1' : '0',
-        id_fkplantilla_asientos: selectedTemplateId !== null && selectedTemplateId !== undefined ? selectedTemplateId : null,
-        mapa_asientos: JSON.stringify({ gridWidth, gridHeight, pisos: mapaData.pisos.map(p => ({ ...p })) }),
+        id_fkplantilla_asientos: idPlantilla,
+        mapa_asientos: JSON.stringify(configMapa),
       };
       await api.post('/buses/insertarActualizarBus', payload);
-      toast.success('Mapa de asientos guardado');
+      toast.success(selectedTemplateId !== null && selectedTemplateId !== undefined && idPlantilla === null
+        ? 'Mapa guardado como mapa propio (la plantilla fue modificada)'
+        : 'Mapa de asientos guardado');
       onSaved?.(payload.mapa_asientos);
       onClose();
     } catch (err) {
@@ -494,6 +531,14 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
     { id: 'puerta', label: 'Puerta', color: 'bg-gray-500' },
     { id: 'borrar', label: 'Borrar', color: 'bg-red-400' },
   ];
+
+  const plantillaSeleccionada = selectedTemplateId !== null && selectedTemplateId !== undefined
+    ? templates.find(t => String(t.id) === String(selectedTemplateId)) || null
+    : null;
+  const configVisible = configuracionActual();
+  const plantillaDesactualizada = !!plantillaSeleccionada
+    && !!configVisible
+    && !configsAsientosIguales(plantillaSeleccionada.config, configVisible);
 
   if (!isOpen) return null;
 
@@ -516,15 +561,28 @@ const MapaAsientosModal = ({ bus, isOpen, onClose, onSaved, onRefresh }) => {
           <div className="w-[270px] shrink-0 border-r border-slate-200 p-4 overflow-y-auto space-y-4 bg-slate-50">
             <div>
               <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1">Plantillas</label>
-              <select className="w-full h-8 text-xs border border-slate-300 rounded px-2"
-                value={selectedTemplateId !== null && selectedTemplateId !== undefined ? String(selectedTemplateId) : ''}
-                onChange={handleTemplateChange}>
-                <option value="">Seleccionar...</option>
-                {selectedTemplateId !== null && selectedTemplateId !== undefined && !templates.some(t => String(t.id) === String(selectedTemplateId)) && (
-                  <option value={String(selectedTemplateId)}>{bus?.plantilla_asientos_nombre || `Plantilla #${selectedTemplateId}`}</option>
-                )}
-                {templates.map(t => <option key={t.id} value={String(t.id)}>{t.nombre}</option>)}
-              </select>
+              <div className="flex gap-1">
+                <select className="flex-1 min-w-0 h-8 text-xs border border-slate-300 rounded px-2"
+                  value={selectedTemplateId !== null && selectedTemplateId !== undefined ? String(selectedTemplateId) : ''}
+                  onChange={handleTemplateChange}>
+                  <option value="">Seleccionar...</option>
+                  {selectedTemplateId !== null && selectedTemplateId !== undefined && !templates.some(t => String(t.id) === String(selectedTemplateId)) && (
+                    <option value={String(selectedTemplateId)}>{bus?.plantilla_asientos_nombre || `Plantilla #${selectedTemplateId}`}</option>
+                  )}
+                  {templates.map(t => <option key={t.id} value={String(t.id)}>{etiquetaPlantilla(t)}</option>)}
+                </select>
+                <button type="button" onClick={aplicarPlantillaSeleccionada}
+                  disabled={selectedTemplateId === null || selectedTemplateId === undefined}
+                  title="Volver a aplicar la plantilla seleccionada"
+                  className="h-8 px-2 text-xs font-bold bg-indigo-500 hover:bg-indigo-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded">
+                  <i className="fas fa-sync"></i>
+                </button>
+              </div>
+              {plantillaDesactualizada && (
+                <p className="mt-1 text-[10px] leading-tight text-amber-600">
+                  El mapa actual no coincide con la plantilla seleccionada. Si guarda la configuración, el bus quedará con este mapa propio.
+                </p>
+              )}
               <button onClick={guardarPlantilla} className="mt-1 w-full h-7 text-xs font-bold bg-cyan-500 hover:bg-cyan-600 text-white rounded">
                 <i className="fas fa-bookmark mr-1"></i> Guardar Plantilla
               </button>
