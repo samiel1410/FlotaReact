@@ -24,6 +24,9 @@ export const GuiasNotaVentaPage = () => {
   const verSoloPropios = alcanceSoloPropios('guias_nota_venta');
   const rolUsuario = Number(user?.rol_usuario || user?.id_fkrol_usuario || userRole || 0);
   const puedeAprobar = rolUsuario === 1 || rolUsuario === 5;
+  // El Super Administrador (rol móvil 5) puede anular cualquier guía sin pasar
+  // por las validaciones de estado, despacho o aprobación.
+  const esSuperAdmin = Number(user?.rol_usuario ?? user?.rol ?? 0) === 5 || user?.is_super_admin === true;
   const [guias, setGuias] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -213,6 +216,24 @@ export const GuiasNotaVentaPage = () => {
 
   const handleAnular = async (item) => {
     try {
+      // El Super Administrador anula directamente, sin importar estado ni
+      // validaciones (despacho, factura, solicitud pendiente, etc.).
+      if (esSuperAdmin) {
+        if (Number(item.estado_guia) === 2) {
+          toast.error('La guía ya se encuentra anulada');
+          return;
+        }
+        setAnularModalData({
+          item,
+          codeState: 'superadmin',
+          title: 'Anular Guía (Super Administrador)',
+          subtitle: `Como Super Administrador puede anular la guía ${item.numero_guia_final || item.id_guia} sin importar su estado ni si está despachada. Los comprobantes asociados también serán anulados.`,
+          confirmText: 'Sí, anular'
+        });
+        setAnularModalOpen(true);
+        return;
+      }
+
       // Verificar estado de la guía (ExtJS: verificacionanulacion)
       const verif = await GuiaService.verificarAnulacion(item.id_guia);
       const codeState = Number(verif?.data ?? verif?.code ?? 0);
@@ -251,11 +272,12 @@ export const GuiasNotaVentaPage = () => {
     if (!anularModalData) return;
     const { item, codeState } = anularModalData;
     const idUsuario = user?.id_usuario || user?.id || user?.id_user || 0;
+    const anulacionSuperAdmin = codeState === 'superadmin';
 
     try {
       let r;
-      if (codeState === 3) {
-        if (!puedeAprobar) {
+      if (anulacionSuperAdmin || codeState === 3) {
+        if (anulacionSuperAdmin ? !esSuperAdmin : !puedeAprobar) {
           toast.error('Solo un administrador puede aprobar la anulación.');
           return;
         }
@@ -265,11 +287,13 @@ export const GuiasNotaVentaPage = () => {
       }
 
       if (r && r.success) {
-        toast.success(
-          codeState === 3
-            ? (r.message || 'Anulación aprobada correctamente.')
-            : (r.message || 'Solicitud de anulación enviada. Pendiente de aprobación.')
-        );
+        if (anulacionSuperAdmin) {
+          toast.success(r.message || 'Guía anulada correctamente.');
+        } else if (codeState === 3) {
+          toast.success(r.message || 'Anulación aprobada correctamente.');
+        } else {
+          toast.success(r.message || 'Solicitud de anulación enviada. Pendiente de aprobación.');
+        }
         loadGuias(filtros, page);
       } else {
         toast.error(r?.message || 'No se pudo procesar la anulación');
@@ -451,6 +475,7 @@ export const GuiasNotaVentaPage = () => {
             onCharges={handleCharges}
             onTrack={handleTrack}
             onNuevaGuia={handleNuevaGuia}
+            esSuperAdmin={esSuperAdmin}
             onAnularSeleccionadas={puedeAprobar ? handleAnularSeleccionadas : undefined}
             onAnularPendientes={puedeAprobar ? handleAnularPendientes : undefined}
           />

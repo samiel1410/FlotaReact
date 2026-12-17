@@ -5,7 +5,7 @@ import { evaluarCobroGuia } from '../../../utils/cobroGuiaUtils';
 
 export const GuiasGrid = ({ data, loading, page, limit, total, onPageChange, onReload,
   onViewPdf, onPrint, onDescargarXml, onEdit, onCharge, onCharges, onTrack, onAnular, onFacturar,
-  onNuevaGuia, onAnularSeleccionadas, onAnularPendientes
+  onNuevaGuia, onAnularSeleccionadas, onAnularPendientes, esSuperAdmin = false
 }) => {
   const [activeMenu, setActiveMenu] = useState(null);
 
@@ -249,10 +249,22 @@ export const GuiasGrid = ({ data, loading, page, limit, total, onPageChange, onR
                           {onCharges && <button onClick={() => { setActiveMenu(null); onCharges(item); }}><i className="fas fa-money-bill-wave" style={{color: 'blue'}}></i> Cobros Realizados</button>}
                           {onTrack && <button onClick={() => { setActiveMenu(null); onTrack(item); }}><i className="fas fa-eye" style={{color: '#333'}}></i> Seguimiento</button>}
                           {onAnular && (
-                            <button onClick={() => { setActiveMenu(null); onAnular(item); }}>
-                              <i className={`fas ${Number(item.estado_guia) === 3 ? 'fa-check-circle' : 'fa-ban'}`} style={{ color: Number(item.estado_guia) === 3 ? '#059669' : 'red' }}></i>
-                              {Number(item.estado_guia) === 3 ? ' Aprobar anulación' : ' Solicitar anulación'}
-                            </button>
+                            esSuperAdmin ? (
+                              Number(item.estado_guia) === 2 ? (
+                                <button disabled title="La guía ya está anulada" style={{ opacity: 0.45, cursor: 'not-allowed' }}>
+                                  <i className="fas fa-ban" style={{ color: '#999' }}></i> Guía anulada
+                                </button>
+                              ) : (
+                                <button onClick={() => { setActiveMenu(null); onAnular(item); }} title="El Super Administrador puede anular sin validaciones de estado ni despacho">
+                                  <i className="fas fa-ban" style={{ color: 'red' }}></i> Anular guía (Super Admin)
+                                </button>
+                              )
+                            ) : (
+                              <button onClick={() => { setActiveMenu(null); onAnular(item); }}>
+                                <i className={`fas ${Number(item.estado_guia) === 3 ? 'fa-check-circle' : 'fa-ban'}`} style={{ color: Number(item.estado_guia) === 3 ? '#059669' : 'red' }}></i>
+                                {Number(item.estado_guia) === 3 ? ' Aprobar anulación' : ' Solicitar anulación'}
+                              </button>
+                            )
                           )}
                           {onFacturar && <button onClick={() => { setActiveMenu(null); onFacturar(item); }}><i className="fas fa-file-invoice-dollar" style={{color: '#2c3e50'}}></i> Facturar</button>}
                         </div>

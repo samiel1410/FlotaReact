@@ -59,7 +59,7 @@ export const generarCorreoGenerico = ({ identificacion, prefijo, dominio } = {})
   const id = limpiarIdentificacionCorreoGenerico(identificacion);
   if (!id) return '';
   const prefijoLimpio = limpiarPrefijoCorreoGenerico(prefijo) || CORREO_GENERICO_DEFAULTS.prefijo;
-  const dominioLimpio = limpiarDominioCorreoGenerico(dominio);
+  const dominioLimpio = limpiarDominioCorreoGenerico(dominio) || CORREO_GENERICO_DEFAULTS.dominio;
   if (!esDominioCorreoGenericoValido(dominioLimpio)) return '';
   const local = `${prefijoLimpio}${id}`.slice(0, 64);
   return `${local}@${dominioLimpio}`;
