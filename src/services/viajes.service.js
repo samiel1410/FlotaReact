@@ -123,10 +123,11 @@ const ViajesService = {
     }
   },
 
-  getTripDetail: async (id_viaje, id_sucursal = null) => {
+  getTripDetail: async (id_viaje, id_sucursal = null, retenerTodo = false) => {
     try {
       const params = { id_viaje };
       if (id_sucursal) params.id_sucursal = id_sucursal;
+      if (retenerTodo) params.retener_todo = '1';
       const response = await api.get('/viajes/detalleDespacho', { params });
       return response.data;
     } catch (error) {

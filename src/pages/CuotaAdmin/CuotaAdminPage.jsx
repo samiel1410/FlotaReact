@@ -205,6 +205,21 @@ export const CuotaAdminPage = () => {
     [conceptosActivos, conceptoSel]
   );
 
+  // Los rubros distintos de «Cuota administrativa» (Llantas, Ayudas, Cuotas...)
+  // se cargan como cargos adicionales: masivos o por bus, sin bloquearse
+  // porque el socio ya tenga la cuota del mes.
+  const esCargoExtra = Boolean(conceptoSelObj)
+    && !/^cuota\s+administrativa$/i.test(String(conceptoSelObj.nombre_concepto || '').trim());
+
+  useEffect(() => {
+    if (conceptosActivos.length === 0) return;
+    setConceptoSel((prev) => {
+      if (prev && conceptosActivos.some((c) => String(c.id_concepto_cuota) === String(prev))) return prev;
+      const admin = conceptosActivos.find((c) => /^cuota\s+administrativa$/i.test(String(c.nombre_concepto || '').trim()));
+      return admin ? String(admin.id_concepto_cuota) : '';
+    });
+  }, [conceptosActivos]);
+
   const valorCuotaFinal = parseFloat(valorGen) || 0;
 
   // ── Cargar Listado de Cuotas ─────────────────────────────────
@@ -321,33 +336,44 @@ export const CuotaAdminPage = () => {
     e?.preventDefault();
     const mesObj = MESES.find((m) => m.value === mesGen);
     const esIndividual = modoGen === 'individual';
+    const esCargoExtra = Boolean(conceptoSelObj)
+      && !/^cuota\s+administrativa$/i.test(String(conceptoSelObj.nombre_concepto || '').trim());
+    const rubroNombre = conceptoSelObj?.nombre_concepto || 'Cuota administrativa';
 
     if (esIndividual && !socioSeleccionado) {
-      toast.error('Seleccione un socio para generar la cuota');
+      toast.error('Seleccione un socio para generar el cargo');
       return;
     }
-    if (!esIndividual && estadoPeriodo.resumen && pendientesPeriodo.length === 0) {
+    if (!esCargoExtra && !esIndividual && estadoPeriodo.resumen && pendientesPeriodo.length === 0) {
       toast('Todos los socios ya tienen la cuota de este periodo', { icon: 'ℹ️' });
       return;
     }
-    if (esIndividual && socioEstado?.ya_generada) {
+    if (!esCargoExtra && esIndividual && socioEstado?.ya_generada) {
       toast('El socio ya tiene la cuota de este periodo', { icon: 'ℹ️' });
+      return;
+    }
+    if (esCargoExtra && !esIndividual && socios.length === 0) {
+      toast.error('No hay socios activos para cargar el rubro');
       return;
     }
 
     const detalleDestino = esIndividual
       ? `<b>Socio:</b> ${socioSeleccionado.socio_nombre || 'Socio'}${socioSeleccionado.socio_cedula ? ` (${socioSeleccionado.socio_cedula})` : ''}<br>
          <b>Bus:</b> ${socioSeleccionado.discos || 'Sin disco'}<br>`
-      : `Se generará una deuda automática para <b>${pendientesPeriodo.length}</b> socio(s) que aún no tienen la cuota de este periodo.<br><br>`;
+      : (esCargoExtra
+        ? `Se generará el cargo <b>${rubroNombre}</b> para <b>${socios.length}</b> socio(s) activo(s).<br><br>`
+        : `Se generará una deuda automática para <b>${pendientesPeriodo.length}</b> socio(s) que aún no tienen la cuota de este periodo.<br><br>`);
 
     const confirm = await dialog.fire({
-      title: esIndividual ? '¿Generar cuota administrativa individual?' : '¿Generar cuota administrativa mensual?',
+      title: esIndividual
+        ? (esCargoExtra ? `¿Generar cargo individual de ${rubroNombre}?` : '¿Generar cuota administrativa individual?')
+        : (esCargoExtra ? `¿Generar cargo masivo de ${rubroNombre}?` : '¿Generar cuota administrativa mensual?'),
       html: `
         <div style="text-align:left; font-size:13px; line-height:1.6;">
           ${detalleDestino}
+          <b>Rubro:</b> ${rubroNombre}<br>
           <b>Periodo:</b> ${mesObj?.label} ${anioGen}<br>
           <b>Valor:</b> $${valorCuotaFinal.toFixed(2)}<br>
-          ${conceptoSelObj ? `<b>Concepto:</b> ${conceptoSelObj.nombre_concepto}<br>` : ''}
         </div>
       `,
       icon: 'question',
@@ -365,7 +391,10 @@ export const CuotaAdminPage = () => {
         mes: mesGen,
         anio: anioGen,
         valor: valorCuotaFinal.toFixed(2),
-        concepto: `Cuota administrativa ${mesObj?.label} ${anioGen}`,
+        concepto: esCargoExtra
+          ? `${rubroNombre} ${mesObj?.label} ${anioGen}`
+          : `Cuota administrativa ${mesObj?.label} ${anioGen}`,
+        cargo_extra: esCargoExtra ? 1 : 0,
       };
       if (conceptoSel) {
         payload.id_concepto_cuota = Number(conceptoSel);
@@ -377,16 +406,18 @@ export const CuotaAdminPage = () => {
         const d = res.data || {};
         dialog.fire({
           title: esIndividual
-            ? (res.ya_existia ? 'La cuota ya existía' : 'Cuota Individual Generada')
+            ? (res.ya_existia ? 'La cuota ya existía' : (esCargoExtra ? 'Cargo generado' : 'Cuota Individual Generada'))
             : (d.fallidos
-              ? 'Cuotas Generadas con Observaciones'
-              : ((d.insertados || 0) === 0 ? 'Sin cuotas nuevas' : 'Cuotas Generadas con Éxito')),
+              ? 'Generado con Observaciones'
+              : ((d.insertados || 0) === 0 ? (esCargoExtra ? 'Sin cargos nuevos' : 'Sin cuotas nuevas') : (esCargoExtra ? 'Cargos Generados con Éxito' : 'Cuotas Generadas con Éxito'))),
           html: esIndividual
-            ? (res.message || 'Cuota generada correctamente.')
-            : ((d.insertados || 0) === 0 && (d.omitidos || 0) > 0
-              ? `Los <b>${d.total_socios || 0}</b> socios activos ya tenían la cuota del periodo. No se generó ninguna deuda nueva.`
-              : `Se registraron <b>${d.insertados || 0}</b> cuotas administrativas de un total de <b>${d.total_socios || 0}</b> socios activos.`)
-              + (d.omitidos ? `<br><span style="color:#64748b;">Omitidas (ya existían): <b>${d.omitidos}</b></span>` : '')
+            ? (res.message || (esCargoExtra ? 'Cargo generado correctamente.' : 'Cuota generada correctamente.'))
+            : (esCargoExtra
+              ? `Se registraron <b>${d.insertados || 0}</b> cargo(s) de <b>${rubroNombre}</b> de un total de <b>${d.total_socios || 0}</b> socios activos.`
+              : ((d.insertados || 0) === 0 && (d.omitidos || 0) > 0
+                ? `Los <b>${d.total_socios || 0}</b> socios activos ya tenían la cuota del periodo. No se generó ninguna deuda nueva.`
+                : `Se registraron <b>${d.insertados || 0}</b> cuotas administrativas de un total de <b>${d.total_socios || 0}</b> socios activos.`))
+              + (!esCargoExtra && d.omitidos ? `<br><span style="color:#64748b;">Omitidas (ya existían): <b>${d.omitidos}</b></span>` : '')
               + (d.fallidos ? `<br><span style="color:#dc2626;">Con error: <b>${d.fallidos}</b></span>` : ''),
           icon: res.ya_existia || (d.insertados === 0 && !d.fallidos) ? 'info' : (d.fallidos ? 'warning' : 'success'),
           confirmButtonColor: '#2563eb',
@@ -395,7 +426,7 @@ export const CuotaAdminPage = () => {
         loadData();
         cargarEstadoPeriodo(mesGen, anioGen);
       } else {
-        dialog.fire({ title: 'Error', text: res.message || 'No se pudo generar la cuota', icon: 'error' });
+        dialog.fire({ title: 'Error', text: res.message || 'No se pudo generar', icon: 'error' });
       }
     } catch (err) {
       dialog.fire({ title: 'Error', text: err.message || 'Error de conexión', icon: 'error' });
@@ -521,11 +552,15 @@ export const CuotaAdminPage = () => {
 
   const bloquearGeneracion = generando
     || !(parseFloat(valorGen) > 0)
-    || estadoPeriodo.loading
-    || !estadoPeriodo.resumen
-    || (modoGen === 'individual'
-      ? (!socioGen || !!socioEstado?.ya_generada)
-      : pendientesPeriodo.length === 0);
+    || (esCargoExtra
+      ? (modoGen === 'individual'
+        ? !socioGen
+        : (loadingSocios || socios.length === 0))
+      : (estadoPeriodo.loading
+        || !estadoPeriodo.resumen
+        || (modoGen === 'individual'
+          ? (!socioGen || !!socioEstado?.ya_generada)
+          : pendientesPeriodo.length === 0)));
 
   return (
     <div className="flex flex-col h-full bg-slate-50/50 overflow-hidden font-sans">
@@ -975,11 +1010,17 @@ export const CuotaAdminPage = () => {
                   <i className="fas fa-calendar-plus text-sm" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-800">Generar Cuota Administrativa</h3>
+                  <h3 className="text-sm font-extrabold text-slate-800">
+                    {esCargoExtra ? `Generar Cargo: ${conceptoSelObj?.nombre_concepto || ''}` : 'Generar Cuota Administrativa'}
+                  </h3>
                   <p className="text-[11px] text-slate-500 font-medium">
-                    {modoGen === 'individual'
-                      ? 'Emisión de cuota para un socio específico'
-                      : 'Emisión masiva para los socios activos sin cuota del periodo'}
+                    {esCargoExtra
+                      ? (modoGen === 'individual'
+                        ? 'Cargo adicional para un socio/bus específico'
+                        : 'Cargo adicional masivo para los socios activos')
+                      : (modoGen === 'individual'
+                        ? 'Emisión de cuota para un socio específico'
+                        : 'Emisión masiva para los socios activos sin cuota del periodo')}
                   </p>
                 </div>
               </div>
@@ -1013,11 +1054,17 @@ export const CuotaAdminPage = () => {
                   }`}
                 >
                   <i className="fas fa-user text-[11px]" />
-                  Individual
+                  Individual (por bus)
                 </button>
               </div>
 
-              {/* Estado del periodo seleccionado */}
+              {/* Estado del periodo seleccionado (solo aplica a la cuota mensual) */}
+              {esCargoExtra ? (
+                <div className="bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5 text-xs text-blue-800 font-medium leading-relaxed">
+                  <i className="fas fa-info-circle text-blue-600 mr-1.5" />
+                  Rubro adicional <b>{conceptoSelObj?.nombre_concepto}</b>: se carga a todos los socios o a un bus/socio puntual, aunque ya tenga la cuota del periodo. Referencia: {mesGenLabel} {anioGen}.
+                </div>
+              ) : (
               <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
                 {estadoPeriodo.loading ? (
                   <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
@@ -1045,6 +1092,7 @@ export const CuotaAdminPage = () => {
                   </div>
                 )}
               </div>
+              )}
 
               {modoGen === 'individual' ? (
                 <div className="space-y-3">
@@ -1134,8 +1182,49 @@ export const CuotaAdminPage = () => {
                     <div className="bg-amber-50 border border-amber-100 rounded-xl p-3">
                       <p className="text-xs text-amber-800 font-medium leading-relaxed">
                         <i className="fas fa-info-circle text-amber-600 mr-1.5" />
-                        Se generará <b>una sola cuota</b> para el socio en el periodo seleccionado.
+                        {esCargoExtra
+                          ? <>Se generará el cargo <b>{conceptoSelObj?.nombre_concepto}</b> para el socio seleccionado.</>
+                          : <>Se generará <b>una sola cuota</b> para el socio en el periodo seleccionado.</>}
                       </p>
+                    </div>
+                  )}
+                  {esCargoExtra && socioSeleccionado && socioEstado?.ya_generada && (
+                    <div className="bg-blue-50 border border-blue-100 rounded-xl p-3">
+                      <p className="text-xs text-blue-800 font-medium leading-relaxed">
+                        <i className="fas fa-plus-circle text-blue-600 mr-1.5" />
+                        Se generará además el cargo <b>{conceptoSelObj?.nombre_concepto}</b> por <b>{formatCurrency(valorCuotaFinal)}</b>.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              ) : esCargoExtra ? (
+                <div className="space-y-2.5">
+                  <div className="border rounded-xl p-3.5 bg-blue-50/60 border-blue-100">
+                    <p className="text-xs text-blue-800 font-medium leading-relaxed">
+                      <i className="fas fa-info-circle text-blue-600 mr-1.5" />
+                      Se generará el cargo <b>{conceptoSelObj?.nombre_concepto}</b> a <b>{socios.length}</b> socio(s) activo(s).
+                    </p>
+                  </div>
+                  {socios.length > 0 && (
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <div className="bg-slate-50 px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                        Socios activos ({socios.length})
+                      </div>
+                      <ul className="max-h-28 overflow-y-auto divide-y divide-slate-100">
+                        {socios.slice(0, 20).map((s) => (
+                          <li key={s.id_socio} className="px-3 py-1.5 text-xs text-slate-700 flex items-center justify-between gap-2">
+                            <span className="truncate font-semibold">{s.socio_nombre || `Socio ${s.id_socio}`}</span>
+                            <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                              {s.discos ? `Bus ${s.discos}` : '-'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {socios.length > 20 && (
+                        <p className="px-3 py-1.5 text-[10px] text-slate-500 bg-slate-50 border-t border-slate-100">
+                          y {socios.length - 20} socio(s) más...
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1227,7 +1316,7 @@ export const CuotaAdminPage = () => {
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-slate-700">
                     <i className="fas fa-tag mr-1.5 text-emerald-600" />
-                    Concepto de la cuota
+                    Rubro / Concepto
                   </label>
                   <button
                     type="button"
@@ -1248,13 +1337,14 @@ export const CuotaAdminPage = () => {
                   ))}
                 </select>
                 <p className="mt-1 text-[10px] text-slate-500">
-                  Clasifica la cuota; el monto se escribe abajo.
+                  <b>Cuota administrativa</b> = cuota mensual del periodo (una por socio).
+                  <b> Llantas / Ayudas / Cuotas</b> = cargos adicionales que se pueden cargar masivamente o por bus.
                 </p>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {modoGen === 'individual' ? 'Valor de la Cuota ($)' : 'Valor por Socio ($)'} <span className="text-rose-500">*</span>
+                  {esCargoExtra ? 'Valor del Cargo ($)' : (modoGen === 'individual' ? 'Valor de la Cuota ($)' : 'Valor por Socio ($)')} <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">$</span>
@@ -1284,7 +1374,9 @@ export const CuotaAdminPage = () => {
                   className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5"
                 >
                   {generando ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-play" />}
-                  <span>{generando ? 'Generando...' : (modoGen === 'individual' ? 'Generar Cuota' : 'Generar Cuotas')}</span>
+                  <span>{generando ? 'Generando...' : (esCargoExtra
+                    ? (modoGen === 'individual' ? 'Generar Cargo' : 'Generar Cargos')
+                    : (modoGen === 'individual' ? 'Generar Cuota' : 'Generar Cuotas'))}</span>
                 </button>
               </div>
             </form>

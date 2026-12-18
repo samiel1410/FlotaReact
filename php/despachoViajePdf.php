@@ -643,7 +643,7 @@ try {
     if ($id_desp_val > 0) {
         $query_log = "SELECT 
             drl.monto_aplicado as monto_cobros,
-            COALESCE(d.concepto, td.nombre, drl.tipo, 'RETENCIÓN DESPACHO') as tipo_cobro
+            CASE WHEN drl.tipo = 'remanente' THEN 'Saldo a favor (Retener todo)' ELSE COALESCE(d.concepto, td.nombre, drl.tipo, 'RETENCIÓN DESPACHO') END as tipo_cobro
           FROM despacho_retencion_log drl
           LEFT JOIN deudas d ON drl.id_deuda = d.id_deuda
           LEFT JOIN tipo_deudas td ON COALESCE(drl.id_tipo_deuda, d.id_tipo_deuda) = td.id_tipo_deuda

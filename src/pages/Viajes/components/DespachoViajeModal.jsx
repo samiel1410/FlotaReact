@@ -45,10 +45,15 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
   });
 
   const [ajustes, setAjustes] = useState(ajustesIniciales);
+  // «Retener todo (100%)»: decisión manual del despacho; el excedente queda
+  // como saldo a favor del socio/bus.
+  const [retenerTodo, setRetenerTodo] = useState(false);
+  const [recalculandoRetencion, setRecalculandoRetencion] = useState(false);
 
   // Neto que debe entregar la oficina en este turno. Es el mínimo permitido:
   // el oficinista puede entregar más, pero nunca menos.
   const entregaEsperada = useMemo(() => {
+    if (retenerTodo) return 0;
     const misValores = detalle?.valores?.sucursal_usuario || {};
     const pendiente = detalle?.despacho_pendiente;
     const valor = (pendiente?.hay_pendientes ? pendiente.entrega : null)
@@ -56,18 +61,21 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
       ?? detalle?.valores?.entrega
       ?? 0;
     return round2(Math.max(0, parseFloat(valor) || 0));
-  }, [detalle]);
+  }, [detalle, retenerTodo]);
 
   // Retención del turno: techo de la devolución autorizada.
   const retencionDisponible = useMemo(() => {
     const misValores = detalle?.valores?.sucursal_usuario || {};
     const pendiente = detalle?.despacho_pendiente;
+    if (retenerTodo) {
+      return round2(Math.max(0, parseFloat(pendiente?.boletos ?? misValores.boletos ?? 0) || 0));
+    }
     const valor = (pendiente?.hay_pendientes ? pendiente.retencion : null)
       ?? misValores.retencion_aplicada
       ?? detalle?.valores?.retencion
       ?? 0;
     return round2(Math.max(0, parseFloat(valor) || 0));
-  }, [detalle]);
+  }, [detalle, retenerTodo]);
 
   const devolucionMonto = round2(Math.max(0, parseFloat(ajustes.devolucion.monto) || 0));
   const totalEgresos = round2(
@@ -147,7 +155,33 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
     finally { setLoading(false); }
   };
 
+  const handleRetenerTodoChange = async (checked) => {
+    if (loading || recalculandoRetencion) return;
+    setRetenerTodo(checked);
+    if (!trip?.id_viajes) return;
+    setRecalculandoRetencion(true);
+    try {
+      const detailRes = await ViajesService.getTripDetail(trip.id_viajes, null, checked);
+      if (detailRes.success) {
+        setDetalle(detailRes.data);
+      } else {
+        setRetenerTodo(!checked);
+        toast.error(detailRes.message || 'No se pudo recalcular el despacho');
+      }
+    } catch (e) {
+      console.error('No se pudo recalcular el despacho con retener todo:', e);
+      setRetenerTodo(!checked);
+      toast.error('No se pudo recalcular el despacho');
+    } finally {
+      setRecalculandoRetencion(false);
+    }
+  };
+
   const handleDespachar = async () => {
+    if (recalculandoRetencion) {
+      toast.error('Espere a que termine de recalcularse la retención');
+      return;
+    }
     if (!form.metodo_pago) {
       toast.error('Seleccione la forma de pago: efectivo o transferencia');
       return;
@@ -241,6 +275,7 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
         metodo_pago: form.metodo_pago,
         numero_comprobante: esTransferencia ? form.numero_comprobante.trim() : '',
         imagen_comprobante: esTransferencia ? form.imagen_comprobante : '',
+        retener_todo: retenerTodo,
         devolucion: {
           monto: devolucionMonto,
           motivo: String(ajustes.devolucion.motivo || '').trim(),
@@ -423,6 +458,35 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
             </div>
           )}
 
+          {/* Opción manual «Retener todo»: retiene el 100% de la venta del
+              turno aunque el socio no tenga deuda; el excedente queda como
+              saldo a favor del socio/bus. */}
+          <label className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+            retenerTodo ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200 hover:border-amber-200'
+          }`}>
+            <input
+              type="checkbox"
+              checked={retenerTodo}
+              onChange={(e) => handleRetenerTodoChange(e.target.checked)}
+              disabled={loading || recalculandoRetencion}
+              className="mt-0.5 h-4 w-4 accent-amber-600 cursor-pointer"
+            />
+            <span className="flex-1">
+              <span className="block text-[11px] font-black text-slate-800 uppercase tracking-wide">
+                <i className="fas fa-lock text-amber-600 mr-1" />Retener todo (100%)
+              </span>
+              <span className="block text-[10px] text-slate-500 font-medium leading-snug mt-0.5">
+                No se entrega dinero al conductor. Se retiene toda la venta del turno, se descuentan las deudas/cuotas
+                y el excedente queda como <b>saldo a favor</b> del socio/bus.
+              </span>
+              {retenerTodo && Number(detalle?.valores?.saldo_favor || 0) > 0 && (
+                <span className="block mt-1 text-[10px] font-bold text-amber-800">
+                  Saldo a favor a generar: ${Number(detalle.valores.saldo_favor).toFixed(2)} · A entregar: $0.00
+                </span>
+              )}
+            </span>
+          </label>
+
           {/* Forma de pago + dinero a entregar + autorización.
               El oficinista elige si entrega en efectivo o por transferencia.
               En transferencia se exige número y foto del comprobante.
@@ -535,7 +599,7 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
             Cancelar
           </button>
           <button onClick={handleDespachar}
-            disabled={loading || !form.bus_disco || entregaIncompleta || faltaAutorizacion || !pagoCompleto}
+            disabled={loading || recalculandoRetencion || !form.bus_disco || entregaIncompleta || faltaAutorizacion || !pagoCompleto}
             title={!form.metodo_pago
               ? 'Seleccione la forma de pago: efectivo o transferencia'
               : (entregaIncompleta

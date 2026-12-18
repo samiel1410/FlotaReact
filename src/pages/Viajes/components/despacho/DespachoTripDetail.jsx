@@ -32,6 +32,9 @@ export const DespachoTripDetail = ({
   retencionBase = 0,
   netoBase = 0,
   netoAjustado = 0,
+  retenerTodo = false,
+  recalculandoRetencion = false,
+  onRetenerTodoChange,
   idOperador = '',
 }) => {
   const { user } = useAuth();
@@ -404,6 +407,30 @@ export const DespachoTripDetail = ({
         <i className="fas fa-money-check-dollar text-emerald-600 text-xs" />
         <span className="text-[10px] font-black uppercase tracking-wider text-slate-600">Forma de pago del despacho</span>
       </div>
+      <label className={`flex items-start gap-2.5 p-3 mb-3 rounded-xl border cursor-pointer transition-all ${
+        retenerTodo ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200 hover:border-amber-200'
+      }`}>
+        <input
+          type="checkbox"
+          checked={retenerTodo}
+          onChange={(e) => onRetenerTodoChange?.(e.target.checked)}
+          disabled={despachando || noCumpliendo || recalculandoRetencion}
+          className="mt-0.5 h-4 w-4 accent-amber-600 cursor-pointer"
+        />
+        <span className="flex-1">
+          <span className="block text-[11px] font-black text-slate-800 uppercase tracking-wide">
+            <i className="fas fa-lock text-amber-600 mr-1" />Retener todo (100%)
+          </span>
+          <span className="block text-[10px] text-slate-500 font-medium leading-snug mt-0.5">
+            No se entrega dinero al conductor. Se descuenta la deuda/cuota y el excedente queda como saldo a favor del socio/bus.
+          </span>
+          {retenerTodo && Number(detailData?.valores?.saldo_favor || 0) > 0 && (
+            <span className="block mt-1 text-[10px] font-bold text-amber-800">
+              Saldo a favor a generar: ${Number(detailData.valores.saldo_favor).toFixed(2)} · A entregar: $0.00
+            </span>
+          )}
+        </span>
+      </label>
       <div className="mb-3">
         <DespachoAjustesDespacho
           devolucion={ajustesDespacho.devolucion}
