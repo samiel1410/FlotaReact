@@ -397,6 +397,12 @@ test('tipos de cobro por ruta: toda la ruta o solo algunas horas', () => {
     [['COBRO:1', 'TODA'], ['COBRO:3', 'TODA']]
   );
 
+  const cobroInactivoEnAgencia = { ...conceptos[0], key: 'COBRO:9', nombre: 'OTRO COBRO', aplica_sucursal: false };
+  assert.deepEqual(
+    listarTiposCobroEnRuta([...conceptos, cobroInactivoEnAgencia], 15).map((t) => t.key),
+    ['COBRO:1', 'COBRO:3', 'COBRO:9']
+  );
+
   let resultado = construirItemTiposCobroRuta(
     conceptos[0],
     { idRuta: 15, activo: true, alcance: 'HORAS', horas: ['07:00'] },

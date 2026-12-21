@@ -491,7 +491,6 @@ export const listarTiposCobroEnRuta = (conceptos, idRuta) => {
   for (const concepto of conceptos || []) {
     if (
       concepto?.origen !== 'COBRO'
-      || concepto.aplica_sucursal === false
       || concepto.activo_global === false
     ) continue;
     const estado = estadoConceptoEnRuta(concepto, idRuta);

@@ -18,7 +18,7 @@ export const RutasRetencionPanel = ({
 
   const tiposCobro = useMemo(() => (
     filtrarTiposCobro(config?.conceptos)
-      .filter((c) => c.aplica_sucursal !== false && c.activo_global !== false)
+      .filter((c) => c.activo_global !== false)
   ), [config?.conceptos]);
 
   const tiposPorRuta = useMemo(() => {
@@ -61,7 +61,7 @@ export const RutasRetencionPanel = ({
       {tiposCobro.length === 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] font-semibold text-amber-800">
           <i className="fas fa-info-circle mr-1.5" />
-          No hay tipos de cobro activos en esta agencia. Actívalos primero en la pestaña Sucursales.
+          No hay tipos de cobro disponibles en el catálogo.
         </div>
       )}
 
@@ -141,7 +141,7 @@ export const RutasRetencionPanel = ({
                     type="button"
                     disabled={!habilitado || tiposCobro.length === 0}
                     onClick={() => alternarRuta(ruta)}
-                    title={tiposCobro.length === 0 ? 'Activa tipos de cobro en la pestaña Sucursales.' : ''}
+                    title={tiposCobro.length === 0 ? 'No hay tipos de cobro disponibles en el catálogo.' : ''}
                     className={`flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
                       expandida
                         ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
