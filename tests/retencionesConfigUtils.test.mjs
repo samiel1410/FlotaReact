@@ -438,4 +438,24 @@ test('tipos de cobro por ruta: toda la ruta o solo algunas horas', () => {
   assert.equal(todas.ok, true);
   assert.equal(todas.item.todas, true);
   assert.deepEqual(todas.item.frecuencias, []);
+
+  const conMontoPropio = {
+    ...conceptos[0],
+    todas: false,
+    frecuencias: [
+      { id_ruta: 15, hora: '', monto: 1.5 },
+      { id_ruta: 4, hora: '', monto: null },
+    ],
+  };
+  const conservaMonto = construirItemTiposCobroRuta(
+    conMontoPropio,
+    { idRuta: 15, activo: true, alcance: 'TODA' },
+    rutas
+  );
+  assert.equal(conservaMonto.ok, true);
+  assert.equal(conservaMonto.item.todas, false);
+  assert.deepEqual(conservaMonto.item.frecuencias, [
+    { id_ruta: 4, hora: '', monto: null },
+    { id_ruta: 15, hora: '', monto: 1.5 },
+  ]);
 });

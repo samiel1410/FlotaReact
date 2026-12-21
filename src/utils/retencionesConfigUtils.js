@@ -513,7 +513,8 @@ export const construirItemTiposCobroRuta = (concepto, estadoRuta, rutas = []) =>
     return { ok: false, error: 'Debe aplicarse en al menos una ruta u hora.' };
   }
 
-  const todasLasRutas = (rutas || []).length > 0
+  const todasLasRutas = montos.size === 0
+    && (rutas || []).length > 0
     && seleccion.size === (rutas || []).length
     && (rutas || []).every((r) => seleccion.has(claveRuta(r.id_ruta)));
 
