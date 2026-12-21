@@ -392,3 +392,8 @@ export const construirItemConcepto = ({
   frecuencias.sort((a, b) => (a.id_ruta - b.id_ruta) || a.hora.localeCompare(b.hora));
   return { ok: true, item: { ...base, todas: false, frecuencias } };
 };
+
+/** Deja solo los conceptos del catálogo de tipos de cobro (excluye deudas y multas). */
+export const filtrarTiposCobro = (conceptos) => (
+  Array.isArray(conceptos) ? conceptos.filter((c) => c?.origen === 'COBRO') : []
+);

@@ -19,6 +19,7 @@ import {
   claveFrecuencia,
   parsearPorcentaje,
   parsearMonto,
+  filtrarTiposCobro,
 } from '../src/utils/retencionesConfigUtils.js';
 
 const rutasBase = [
@@ -257,4 +258,19 @@ test('porcentajes y montos se validan y redondean a dos decimales', () => {
   assert.equal(parsearPorcentaje(''), null);
   assert.equal(parsearMonto('2.5'), 2.5);
   assert.ok(Number.isNaN(parsearMonto('-0.5')));
+});
+
+test('la lista de cobros y cuotas solo incluye tipos de cobro, no deudas', () => {
+  const conceptos = [
+    { key: 'COBRO:1', origen: 'COBRO', nombre: 'AGUAS' },
+    { key: 'DEUDA:3', origen: 'DEUDA', nombre: 'MULTA' },
+    null,
+    { key: 'SIN_ORIGEN', nombre: 'Otro' },
+  ];
+
+  assert.deepEqual(
+    filtrarTiposCobro(conceptos).map((c) => c.key),
+    ['COBRO:1']
+  );
+  assert.deepEqual(filtrarTiposCobro(undefined), []);
 });

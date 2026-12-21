@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { api } from '../../../config/axios';
 import toast from 'react-hot-toast';
 import { ConceptoEditorModal } from './ConceptoEditorModal';
+import { filtrarTiposCobro } from '../../../utils/retencionesConfigUtils';
 
 const textoCuando = (concepto) => {
   if (concepto.todas) return 'En todas las rutas y horas';
@@ -10,7 +11,7 @@ const textoCuando = (concepto) => {
 };
 
 export const CobrosCuotasPanel = ({ config, idSucursal }) => {
-  const [conceptos, setConceptos] = useState(() => config?.conceptos || []);
+  const [conceptos, setConceptos] = useState(() => filtrarTiposCobro(config?.conceptos));
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState('todos');
   const [editando, setEditando] = useState(null);
@@ -76,9 +77,9 @@ export const CobrosCuotasPanel = ({ config, idSucursal }) => {
     <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-sm font-black text-slate-800">Cobros y cuotas de la agencia</h2>
+          <h2 className="text-sm font-black text-slate-800">Tipos de cobro de la agencia</h2>
           <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-            Activa lo que se cobra aquí. Toca «Cambiar» para ajustar el monto o las rutas y horas.
+            Activa los tipos de cobro que se cobran aquí. Toca «Cambiar» para ajustar el monto o las rutas y horas.
           </p>
         </div>
         <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-500">
@@ -93,7 +94,7 @@ export const CobrosCuotasPanel = ({ config, idSucursal }) => {
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar cuota o concepto..."
+            placeholder="Buscar tipo de cobro..."
             className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs font-bold text-slate-700 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
           />
         </div>
@@ -110,7 +111,7 @@ export const CobrosCuotasPanel = ({ config, idSucursal }) => {
 
       {filtrados.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-200 bg-white py-10 text-center text-xs font-bold text-slate-400">
-          No hay cuotas ni conceptos con ese criterio.
+          No hay tipos de cobro con ese criterio.
         </div>
       ) : (
         <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
