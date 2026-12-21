@@ -45,6 +45,7 @@ const BuscarGuiaOficinaPage = lazy(() => import('./pages/Guias/BuscarGuiaOficina
 const ReportesPage = lazy(() => import('./pages/Reportes/ReportesPage').then(m => ({ default: m.ReportesPage })));
 const AuditoriaPage = lazy(() => import('./pages/Auditoria/AuditoriaPage').then(m => ({ default: m.AuditoriaPage })));
 const ConfiguracionPage = lazy(() => import('./pages/Configuracion/ConfiguracionPage').then(m => ({ default: m.ConfiguracionPage })));
+const ConfiguracionRetencionesPage = lazy(() => import('./pages/ConfiguracionRetenciones/ConfiguracionRetencionesPage').then(m => ({ default: m.ConfiguracionRetencionesPage })));
 const CreacionViajesPage = lazy(() => import('./pages/Viajes/CreacionViajesPage').then(m => ({ default: m.CreacionViajesPage })));
 const DespachoViajesPage = lazy(() => import('./pages/Viajes/DespachoViajesPage').then(m => ({ default: m.DespachoViajesPage })));
 const DespachosOficinaPage = lazy(() => import('./pages/Viajes/DespachosOficinaPage').then(m => ({ default: m.DespachosOficinaPage })));
@@ -197,6 +198,7 @@ function App() {
           <Route path="guias-companias" element={<DynamicPage key="guias-companias" configKey="guias-companias" />} />
           <Route path="entregas" element={<EntregasPage />} />
           <Route path="tipo-cobros" element={<DynamicPage key="tipo-cobros" configKey="tipo-cobros" />} />
+          <Route path="configuracion-retenciones" element={<ConfiguracionRetencionesPage />} />
           <Route path="pasajeros" element={<DynamicPage key="pasajeros" configKey="pasajeros" />} />
           <Route path="reservaciones" element={<DynamicPage key="reservaciones" configKey="reservaciones" />} />
           <Route path="cajas-comprobantes" element={<CajasComprobantesPage />} />

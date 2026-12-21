@@ -552,80 +552,6 @@ export const PAGES_CONFIG = {
       delete: true,
       custom: [
         {
-          id: 'retenciones-frecuencia',
-          icon: 'fas fa-percent',
-          tooltip: 'Retenciones por Frecuencias',
-          color: 'text-indigo-600 hover:bg-indigo-50',
-          handler: async (row, ctx) => {
-            try {
-              const confRes = await api.get('/configuracion/selectconfiguracion');
-              const conf = confRes?.data?.data?.[0] || {};
-              const habilitado = Number(conf.retenciones_por_frecuencia) === 1 || conf.retenciones_por_frecuencia === true;
-
-              if (!habilitado) {
-                Swal.fire({
-                  icon: 'info',
-                  title: 'Opción deshabilitada',
-                  html: 'Activa <b>Retenciones por Frecuencias</b> en <b>Configuración → Boletería</b> para configurar qué rutas o frecuencias retienen y con qué porcentaje.',
-                  confirmButtonText: 'Entendido',
-                  confirmButtonColor: '#4f46e5',
-                });
-                return;
-              }
-
-              const { RetencionesFrecuenciaModal } = await import('../pages/Agencias/components/RetencionesFrecuenciaModal');
-              if (ctx?.openCustomModal) {
-                ctx.openCustomModal(
-                  RetencionesFrecuenciaModal,
-                  { initialData: row },
-                  `Retenciones por Frecuencias — ${row.nombre_sucursal || 'Agencia'}`,
-                  'max-w-5xl'
-                );
-              }
-            } catch (error) {
-              console.error('Error abriendo retenciones por frecuencia:', error);
-              toast.error('No se pudo abrir la configuración de retenciones por frecuencia');
-            }
-          },
-        },
-        {
-          id: 'cuotas-frecuencia',
-          icon: 'fas fa-coins',
-          tooltip: 'Cuotas por Frecuencia',
-          color: 'text-emerald-600 hover:bg-emerald-50',
-          handler: async (row, ctx) => {
-            try {
-              const confRes = await api.get('/configuracion/selectconfiguracion');
-              const conf = confRes?.data?.data?.[0] || {};
-              const habilitado = Number(conf.retenciones_por_frecuencia) === 1 || conf.retenciones_por_frecuencia === true;
-
-              if (!habilitado) {
-                Swal.fire({
-                  icon: 'info',
-                  title: 'Opción deshabilitada',
-                  html: 'Activa <b>Retenciones por Frecuencias</b> en <b>Configuración → Boletería</b> para configurar en qué frecuencias aplica cada cuota.',
-                  confirmButtonText: 'Entendido',
-                  confirmButtonColor: '#059669',
-                });
-                return;
-              }
-
-              const { CuotasFrecuenciaModal } = await import('../pages/Agencias/components/CuotasFrecuenciaModal');
-              if (ctx?.openCustomModal) {
-                ctx.openCustomModal(
-                  CuotasFrecuenciaModal,
-                  { initialData: row },
-                  `Cuotas por Frecuencia — ${row.nombre_sucursal || 'Agencia'}`,
-                  'max-w-5xl'
-                );
-              }
-            } catch (error) {
-              console.error('Error abriendo cuotas por frecuencia:', error);
-              toast.error('No se pudo abrir la configuración de cuotas por frecuencia');
-            }
-          },
-        },
-        {
           id: 'orden-retenciones',
           icon: 'fas fa-sort-amount-down',
           tooltip: 'Orden de Retenciones',
@@ -2319,10 +2245,32 @@ export const PAGES_CONFIG = {
   },
 
   aprobaciones: {
-    title: 'Aprobaciones', subtitle: 'Solicitudes pendientes de aprobación',
+    title: 'Aprobaciones', subtitle: 'Control de movimientos y solicitudes de caja',
     icon: 'fas fa-check-circle', iconBg: 'bg-green-100', iconColor: 'text-green-600',
     endpoint: '/caja/listadodetallecajaAprobacion',
     idField: 'id_caja_detalle',
+    summaryCards: (rows, meta) => {
+      const normalizar = (v) => String(v || '').trim().toUpperCase();
+      const lista = Array.isArray(rows) ? rows : [];
+      const esPendiente = (r) => normalizar(r.estado_caja_detalle) === 'PENDIENTE';
+      const esAprobado = (r) => ['EMITIDA', 'ANULADA'].includes(normalizar(r.estado_caja_detalle));
+      const esNoAprobado = (r) => normalizar(r.estado_caja_detalle) === 'CANCELADO';
+      const sumar = (filas) => filas.reduce((s, r) => s + (parseFloat(r.monto_caja_detalle) || 0), 0);
+      const resumen = meta || {
+        pendientes: lista.filter(esPendiente).length,
+        aprobados: lista.filter(esAprobado).length,
+        no_aprobados: lista.filter(esNoAprobado).length,
+        monto_pendiente: sumar(lista.filter(esPendiente)),
+        monto_aprobado: sumar(lista.filter(esAprobado)),
+        monto_no_aprobado: sumar(lista.filter(esNoAprobado)),
+      };
+      const dinero = (v) => `$${Number(v || 0).toFixed(2)}`;
+      return [
+        { label: 'Pendientes', value: String(Number(resumen.pendientes || 0)), icon: 'fas fa-hourglass-half', iconBg: 'bg-amber-100', iconColor: 'text-amber-600', valueColor: 'text-amber-700', border: 'border-amber-200', hint: `${dinero(resumen.monto_pendiente)} por aprobar` },
+        { label: 'Aprobados', value: String(Number(resumen.aprobados || 0)), icon: 'fas fa-check-circle', iconBg: 'bg-emerald-100', iconColor: 'text-emerald-600', valueColor: 'text-emerald-700', border: 'border-emerald-200', hint: `${dinero(resumen.monto_aprobado)} aprobados` },
+        { label: 'No aprobados', value: String(Number(resumen.no_aprobados || 0)), icon: 'fas fa-times-circle', iconBg: 'bg-rose-100', iconColor: 'text-rose-600', valueColor: 'text-rose-700', border: 'border-rose-200', hint: `${dinero(resumen.monto_no_aprobado)} rechazados` },
+      ];
+    },
     columns: [
       { key: 'numero_detalle_caja', label: '#' },
       {
@@ -2342,6 +2290,38 @@ export const PAGES_CONFIG = {
           ? <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-rose-50 text-rose-700 border border-rose-100">ANULACIÓN</span>
           : <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-50 text-emerald-700 border border-emerald-100">ALTA</span>
       },
+      {
+        key: 'estado_caja_detalle', label: 'Estado',
+        render: v => {
+          const estado = String(v || '').trim().toUpperCase();
+          const estilos = {
+            PENDIENTE: 'bg-amber-50 text-amber-700 border-amber-200',
+            EMITIDA: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            ANULADA: 'bg-teal-50 text-teal-700 border-teal-200',
+            CANCELADO: 'bg-rose-50 text-rose-700 border-rose-200',
+          };
+          const etiquetas = {
+            PENDIENTE: 'Pendiente',
+            EMITIDA: 'Aprobado',
+            ANULADA: 'Anulada',
+            CANCELADO: 'No aprobado',
+          };
+          const titulos = {
+            PENDIENTE: 'Pendiente de aprobación',
+            EMITIDA: 'Movimiento aprobado',
+            ANULADA: 'Solicitud de anulación aprobada: el movimiento quedó anulado',
+            CANCELADO: 'Solicitud rechazada: no aprobada',
+          };
+          return (
+            <span
+              title={titulos[estado] || estado}
+              className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${estilos[estado] || 'bg-slate-50 text-slate-600 border-slate-200'}`}
+            >
+              {etiquetas[estado] || estado || '-'}
+            </span>
+          );
+        }
+      },
       { key: 'usuario', label: 'Usuario' },
       { key: 'nombre_sucursal', label: 'Sucursal' },
       { key: 'fecha_caja_detalle', label: 'Fecha' },
@@ -2349,18 +2329,63 @@ export const PAGES_CONFIG = {
       { key: 'numero_documento_caja_detalle', label: '# Documento' },
       { key: 'observacion_caja_detalle', label: 'Observación', render: v => v || '-' },
       { key: 'motivo_anulacion_detalle_caja', label: 'Motivo anulación', render: v => v || '-' },
+      {
+        key: 'motivo_cancelacion_detalle_caja', label: 'Motivo rechazo',
+        render: (v, row) => v
+          ? (
+            <span title={row.usuario_cancelacion ? `Rechazado por: ${row.usuario_cancelacion}` : undefined}>
+              {v}
+              {row.usuario_cancelacion
+                ? <span className="block text-[8px] font-bold text-slate-400 normal-case">Por: {String(row.usuario_cancelacion).trim()}</span>
+                : null}
+            </span>
+          )
+          : '-'
+      },
       { key: 'monto_caja_detalle', label: 'Monto', render: v => `$${parseFloat(v || 0).toFixed(2)}` },
     ],
     filters: [
-      { key: 'usuario', label: 'Usuario', type: 'text' },
+      {
+        key: 'estado', label: 'Estado', type: 'select', defaultValue: 'PENDIENTE', autoApply: true,
+        options: [
+          { value: 'PENDIENTE', label: 'Pendientes' },
+          { value: 'APROBADO', label: 'Aprobados' },
+          { value: 'NO_APROBADO', label: 'No aprobados' },
+        ],
+      },
+      { key: 'usuario', label: 'Usuario', type: 'text', placeholder: 'Usuario (nombre o ID)...' },
       { key: 'fecha', label: 'Fecha', type: 'date' },
     ],
     actions: {
+      bulkActions: [
+        {
+          id: 'pdf-a4',
+          icon: 'fas fa-file-pdf',
+          label: 'Imprimir A4',
+          color: 'bg-rose-600 hover:bg-rose-700 text-white',
+          handler: (ctx) => {
+            const filtros = ctx?.filters || {};
+            let impresor = '';
+            try {
+              const u = JSON.parse(sessionStorage.getItem('user_data') || localStorage.getItem('user_data') || '{}') || {};
+              impresor = `${u.nombre_usuario || ''} ${u.apellido_usuario || ''}`.trim() || u.username || '';
+            } catch { /* sesión no disponible */ }
+            const params = new URLSearchParams();
+            params.set('estado', filtros.estado || 'TODOS');
+            if (filtros.usuario) params.set('usuario', filtros.usuario);
+            if (filtros.fecha) params.set('fecha', filtros.fecha);
+            if (impresor) params.set('usuario_impresion', impresor);
+            const url = buildPdfUrl(`/php/pdfAprobacionesA4.php?${params.toString()}`);
+            if (ctx?.openPdfPreview) ctx.openPdfPreview(url, 'Reporte de Aprobaciones (A4)');
+          },
+        },
+      ],
       custom: [
         {
           id: 'aprobar', icon: 'fas fa-check-circle',
           tooltip: 'Aprobar',
           color: 'text-emerald-600 hover:bg-emerald-50',
+          showIf: (row) => String(row.estado_caja_detalle || '').trim().toUpperCase() === 'PENDIENTE',
           handler: async (row) => {
             const esAnulacion = !!row.motivo_anulacion_detalle_caja;
             const result = await Swal.fire({
@@ -2394,6 +2419,7 @@ export const PAGES_CONFIG = {
           id: 'cancelar', icon: 'fas fa-ban',
           tooltip: 'Cancelar',
           color: 'text-rose-600 hover:bg-rose-50',
+          showIf: (row) => String(row.estado_caja_detalle || '').trim().toUpperCase() === 'PENDIENTE',
           handler: async (row) => {
             const esAnulacion = !!row.motivo_anulacion_detalle_caja;
             const { value: motivo } = await Swal.fire({
@@ -2434,6 +2460,7 @@ export const PAGES_CONFIG = {
       ]
     },
     customParams: (page, pageSize, filters) => ({
+      estado: filters.estado || 'TODOS',
       usuario: filters.usuario || '',
       fecha: filters.fecha || '',
       page: page + 1,

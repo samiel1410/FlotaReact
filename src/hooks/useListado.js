@@ -13,6 +13,8 @@ export const useListado = (endpoint, defaultParams = {}, customParamsFn) => {
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
+  // Metadatos extra de la respuesta (p. ej. `resumen` con conteos por estado)
+  const [meta, setMeta] = useState(null);
   const PAGE_SIZE = 25;
 
   // AbortController para cancelar requests anteriores
@@ -94,6 +96,7 @@ export const useListado = (endpoint, defaultParams = {}, customParamsFn) => {
       }
 
       setData(rows);
+      setMeta(!Array.isArray(d) && d && (d.resumen || d.meta) ? (d.resumen || d.meta) : null);
       setTotal(d.total ?? d.count ?? rows.length);
       setPage(pageIndex);
     } catch (err) {
@@ -106,6 +109,7 @@ export const useListado = (endpoint, defaultParams = {}, customParamsFn) => {
       console.error(`Error en ${endpoint}:`, err);
       toast.error(`No se pudo cargar la información`);
       setData([]);
+      setMeta(null);
     } finally {
       // Solo actualizar loading si es el fetch más reciente
       if (currentFetchId === fetchIdRef.current) {
@@ -114,5 +118,5 @@ export const useListado = (endpoint, defaultParams = {}, customParamsFn) => {
     }
   }, [endpoint]); // eslint-disable-line
 
-  return { data, loading, total, page, setPage, fetch, PAGE_SIZE };
+  return { data, loading, total, page, setPage, fetch, PAGE_SIZE, meta };
 };

@@ -7,6 +7,7 @@ import Skeleton from 'react-loading-skeleton';
 import 'react-loading-skeleton/dist/skeleton.css';
 import Swal from 'sweetalert2';
 import toast from 'react-hot-toast';
+import { PdfViewerModal } from '../PdfViewerModal';
 
 /**
  * Componente genérico reutilizable para todas las páginas de listado del sistema.
@@ -39,7 +40,7 @@ export const GenericListPage = ({ config }) => {
     showRowIndex = true
   } = config;
 
-  const { data: rawData, loading, total, page, setPage, fetch, PAGE_SIZE } = useListado(endpoint, defaultParams, customParams);
+  const { data: rawData, loading, total, page, setPage, fetch, PAGE_SIZE, meta } = useListado(endpoint, defaultParams, customParams);
   const data = Array.isArray(rawData) ? rawData : [];
 
   const [localFilters, setLocalFilters] = useState(() => {
@@ -104,6 +105,9 @@ export const GenericListPage = ({ config }) => {
 
   const openCustomModal = (component, props, title, width = 'max-w-5xl') => setCustomModal({ open: true, component, props, title, width });
   const closeCustomModal = () => setCustomModal({ open: false, component: null, props: {}, title: '', width: 'max-w-5xl' });
+  const openPdfPreview = (url, title = 'Documento PDF') => {
+    if (url) setIframeModal({ open: true, url, title });
+  };
 
   // Ref para evitar stale closure en el event listener refresh-list
   const refreshCallbackRef = useRef();
@@ -198,7 +202,7 @@ export const GenericListPage = ({ config }) => {
 
       {/* ── TARJETAS RESUMEN (opcional por config) ───────────────────────────── */}
       {typeof config.summaryCards === 'function' && (() => {
-        const cards = config.summaryCards(data) || [];
+        const cards = config.summaryCards(data, meta) || [];
         if (!cards.length) return null;
         return (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 shrink-0">
@@ -237,7 +241,7 @@ export const GenericListPage = ({ config }) => {
             {actions.bulkActions && actions.bulkActions.map(action => (
               <button
                 key={action.id}
-                onClick={() => action.handler && action.handler({ openCustomModal, closeCustomModal, refreshList: handleRefresh })}
+                onClick={() => action.handler && action.handler({ openCustomModal, closeCustomModal, refreshList: handleRefresh, filters: localFilters, openPdfPreview })}
                 disabled={loading}
                 className={`h-8 px-3 flex items-center gap-2 ${action.color || 'bg-slate-100 text-slate-700 hover:bg-slate-200'} rounded-lg border border-slate-200 transition-all active:scale-95 disabled:opacity-50 text-[10px] font-bold`}
               >
@@ -281,10 +285,15 @@ export const GenericListPage = ({ config }) => {
                   {f.type === 'select' ? (
                     <select
                       value={localFilters[f.key]}
-                      onChange={e => setLocalFilters(prev => ({ ...prev, [f.key]: e.target.value }))}
+                      onChange={e => {
+                        const valor = e.target.value;
+                        const nuevos = { ...localFilters, [f.key]: valor };
+                        setLocalFilters(nuevos);
+                        if (f.autoApply) fetch(nuevos, 0);
+                      }}
                       className="w-full h-8 px-2 text-[10px] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all bg-white font-bold text-slate-700"
                     >
-                      <option value="">{f.label}: Todos</option>
+                      <option value="">{f.allLabel || `${f.label}: Todos`}</option>
                       {(f.options || []).map(opt => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                       ))}
@@ -292,7 +301,7 @@ export const GenericListPage = ({ config }) => {
                   ) : (
                     <input
                       type={f.type || 'text'}
-                      placeholder={`${f.label}...`}
+                      placeholder={f.placeholder || `${f.label}...`}
                       value={localFilters[f.key]}
                       onChange={e => setLocalFilters(prev => ({ ...prev, [f.key]: e.target.value }))}
                       onKeyDown={e => e.key === 'Enter' && handleSearch()}
@@ -314,7 +323,7 @@ export const GenericListPage = ({ config }) => {
               <button
                 onClick={() => {
                   const reset = {};
-                  filterDefs.forEach(f => { reset[f.key] = ''; });
+                  filterDefs.forEach(f => { reset[f.key] = f.defaultValue ?? ''; });
                   setLocalFilters(reset);
                   fetch(reset, 0);
                 }}
@@ -392,7 +401,7 @@ export const GenericListPage = ({ config }) => {
                                     setIframeModal({ open: true, url, title: action.modalTitle || 'Documento' });
                                   }
                                 }
-                                if (action.handler) action.handler(row, { openCustomModal, closeCustomModal, refreshList: handleRefresh, navigate });
+                                if (action.handler) action.handler(row, { openCustomModal, closeCustomModal, refreshList: handleRefresh, navigate, filters: localFilters, openPdfPreview });
                               }}
                               className={`w-7 h-7 rounded-lg bg-white border border-slate-200 ${action.color || 'text-slate-600'} hover:border-slate-300 hover:shadow-sm flex items-center justify-center transition-all hover:scale-110`}
                               title={action.tooltip}
@@ -477,9 +486,13 @@ export const GenericListPage = ({ config }) => {
       )}
 
       {iframeModal.open && (
-        <Modal isOpen={true} onClose={() => setIframeModal({ open: false, url: '', title: 'Documento' })} title={iframeModal.title} width="max-w-6xl">
-          <iframe src={iframeModal.url} className="w-full h-[75vh] border-0 rounded-lg" title={iframeModal.title} />
-        </Modal>
+        <PdfViewerModal
+          open={iframeModal.open}
+          onClose={() => setIframeModal({ open: false, url: '', title: 'Documento' })}
+          url={iframeModal.url}
+          title={iframeModal.title}
+          showPrintButton
+        />
       )}
 
       {customModal.open && customModal.component && (

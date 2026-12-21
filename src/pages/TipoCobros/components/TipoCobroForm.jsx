@@ -273,7 +273,7 @@ export const TipoCobroForm = ({
               <p className="text-[9px] text-slate-500 font-medium">
                 Con «Todas» se evalúa en cada viaje de cualquier oficina. Con oficinas específicas,
                 las demás no la cobrarán. Para limitarla a rutas u horarios use
-                <b> Agencias → Cuotas por Frecuencia</b>.
+                <b> Config. Retenciones</b> (menú Cobros).
               </p>
             </div>
           </div>

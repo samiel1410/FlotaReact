@@ -1,0 +1,218 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  MODOS_RETENCION,
+  construirEstadoModos,
+  cambiarModoGeneral,
+  cambiarModoRuta,
+  cambiarModoFrecuencia,
+  construirPayloadModos,
+  todasLasFrecuenciasDeRutas,
+  alternarHoraRuta,
+  alternarRutaCompleta,
+  rutaEstaCompleta,
+  construirItemConcepto,
+  claveRuta,
+  claveFrecuencia,
+  parsearPorcentaje,
+  parsearMonto,
+} from '../src/utils/retencionesConfigUtils.js';
+
+const rutasBase = [
+  {
+    id_ruta: 15,
+    frecuencias: [
+      { hora: '07:00', activo: true },
+      { hora: '12:30', activo: true },
+      { hora: '20:00', activo: true },
+    ],
+  },
+  {
+    id_ruta: 4,
+    frecuencias: [{ hora: '08:00', activo: true }],
+  },
+  {
+    id_ruta: 99,
+    frecuencias: [],
+  },
+];
+
+test('carga los modos explícitos y descarta los que ya heredan lo mismo', () => {
+  const estado = construirEstadoModos({
+    modoGeneral: 'AGENCIA',
+    rutas: [
+      {
+        id_ruta: 15,
+        configurada_ruta: false,
+        modo_ruta: 'NORMAL',
+        frecuencias: [
+          { hora: '07:00', configurada: true, modo: 'NORMAL' },
+          { hora: '12:30', configurada: true, modo: 'AGENCIA' },
+          { hora: '20:00', configurada: false, modo: 'NORMAL' },
+        ],
+      },
+      {
+        id_ruta: 4,
+        configurada_ruta: true,
+        modo_ruta: 'NORMAL',
+        frecuencias: [],
+      },
+    ],
+  });
+
+  assert.equal(estado.modoGeneral, 'AGENCIA');
+  assert.equal(estado.porRuta.get(4), 'NORMAL');
+  assert.equal(estado.porRuta.has(15), false);
+  assert.equal(estado.porFrecuencia.get(claveFrecuencia(15, '07:00')), 'NORMAL');
+  assert.equal(estado.porFrecuencia.has(claveFrecuencia(15, '12:30')), false);
+  assert.equal(estado.porFrecuencia.has(claveFrecuencia(15, '20:00')), false);
+});
+
+test('el payload guarda una ruta Normal que sobreescribe la agencia y una hora Normal', () => {
+  const estado = {
+    modoGeneral: MODOS_RETENCION.AGENCIA,
+    porRuta: new Map([[4, 'NORMAL'], [15, 'AGENCIA']]),
+    porFrecuencia: new Map([[claveFrecuencia(15, '20:00'), 'NORMAL']]),
+  };
+  const payload = construirPayloadModos(estado);
+  assert.equal(payload.modo_general, 'AGENCIA');
+  assert.deepEqual(payload.items, [
+    { id_ruta: 4, hora: '', modo: 'NORMAL' },
+    { id_ruta: 15, hora: '20:00', modo: 'NORMAL' },
+  ]);
+});
+
+test('cambiar el modo de la ruta limpia las horas que pasan a heredar', () => {
+  const estado = {
+    modoGeneral: 'NORMAL',
+    porRuta: new Map(),
+    porFrecuencia: new Map([
+      [claveFrecuencia(15, '07:00'), 'AGENCIA'],
+      [claveFrecuencia(15, '20:00'), 'NORMAL'],
+    ]),
+  };
+  const siguiente = cambiarModoRuta(estado, 15, 'AGENCIA');
+  assert.equal(siguiente.porRuta.get(15), 'AGENCIA');
+  assert.equal(siguiente.porFrecuencia.has(claveFrecuencia(15, '07:00')), false);
+  assert.equal(siguiente.porFrecuencia.get(claveFrecuencia(15, '20:00')), 'NORMAL');
+
+  const vuelta = cambiarModoRuta(siguiente, 15, 'NORMAL');
+  assert.equal(vuelta.porRuta.has(15), false);
+  assert.equal(vuelta.porFrecuencia.has(claveFrecuencia(15, '20:00')), false);
+});
+
+test('elegir en una hora el mismo modo de la ruta la deja heredando', () => {
+  const estado = {
+    modoGeneral: 'NORMAL',
+    porRuta: new Map(),
+    porFrecuencia: new Map(),
+  };
+  const conExcepcion = cambiarModoFrecuencia(estado, 15, '20:00', 'AGENCIA');
+  assert.equal(conExcepcion.porFrecuencia.get(claveFrecuencia(15, '20:00')), 'AGENCIA');
+
+  const heredando = cambiarModoFrecuencia(conExcepcion, 15, '20:00', 'NORMAL');
+  assert.equal(heredando.porFrecuencia.has(claveFrecuencia(15, '20:00')), false);
+});
+
+test('cambiar la general conserva las excepciones de ruta y hora que siguen siendo distintas', () => {
+  const estado = {
+    modoGeneral: 'NORMAL',
+    porRuta: new Map([[4, 'AGENCIA']]),
+    porFrecuencia: new Map([[claveFrecuencia(15, '20:00'), 'SIN_RETENCION']]),
+  };
+  const agencia = cambiarModoGeneral(estado, 'AGENCIA');
+  assert.equal(agencia.porRuta.has(4), false);
+  assert.equal(agencia.porFrecuencia.get(claveFrecuencia(15, '20:00')), 'SIN_RETENCION');
+
+  const conRutaNormal = {
+    modoGeneral: 'AGENCIA',
+    porRuta: new Map([[4, 'NORMAL']]),
+    porFrecuencia: new Map(),
+  };
+  const normal = cambiarModoGeneral(conRutaNormal, 'NORMAL');
+  assert.equal(normal.porRuta.has(4), false);
+});
+
+test('todas las frecuencias incluye horas y rutas sin horario; se puede excluir una hora', () => {
+  assert.deepEqual(todasLasFrecuenciasDeRutas(rutasBase), [
+    '15:07:00',
+    '15:12:30',
+    '15:20:00',
+    '4:08:00',
+    '99:',
+  ]);
+  assert.deepEqual(todasLasFrecuenciasDeRutas(rutasBase, '15:20:00'), [
+    '15:07:00',
+    '15:12:30',
+    '4:08:00',
+    '99:',
+  ]);
+});
+
+test('desmarcar una hora de toda la ruta deja las demás horas', () => {
+  const seleccion = new Set([claveRuta(15)]);
+  assert.equal(rutaEstaCompleta(seleccion, 15), true);
+
+  const resultado = alternarHoraRuta(seleccion, 15, '20:00', rutasBase[0].frecuencias);
+  assert.deepEqual([...resultado].sort(), ['15:07:00', '15:12:30']);
+  assert.equal(resultado.has(claveRuta(15)), false);
+
+  const dosHoras = new Set(['15:07:00', '15:12:30', '15:20:00']);
+  assert.equal(rutaEstaCompleta(dosHoras, 15), false);
+  const desmarcada = alternarHoraRuta(dosHoras, 15, '20:00', rutasBase[0].frecuencias);
+  assert.deepEqual([...desmarcada].sort(), ['15:07:00', '15:12:30']);
+});
+
+test('marcar toda la ruta reemplaza sus horas individuales y se puede quitar', () => {
+  const horas = new Set(['15:07:00', '15:12:30']);
+  const completa = alternarRutaCompleta(horas, 15, rutasBase[0].frecuencias);
+  assert.deepEqual([...completa], [claveRuta(15)]);
+
+  const vacia = alternarRutaCompleta(completa, 15, rutasBase[0].frecuencias);
+  assert.equal(vacia.size, 0);
+});
+
+test('el item de concepto expresa «todas» y frecuencias específicas con monto', () => {
+  assert.deepEqual(
+    construirItemConcepto({ origen: 'COBRO', idTipoCobros: 1, modo: 'TODAS' }),
+    {
+      ok: true,
+      item: { origen: 'COBRO', id_tipo_cobros: 1, id_tipo_deuda: 0, todas: true, frecuencias: [] },
+    }
+  );
+
+  const conMonto = construirItemConcepto({
+    origen: 'COBRO',
+    idTipoCobros: 1,
+    modo: 'ESPECIFICA',
+    seleccion: new Set(['15:20:00', '15:07:00']),
+    montos: new Map([['15:20:00', '2,50']]),
+  });
+  assert.equal(conMonto.ok, true);
+  assert.equal(conMonto.item.todas, false);
+  assert.deepEqual(conMonto.item.frecuencias, [
+    { id_ruta: 15, hora: '07:00', monto: null },
+    { id_ruta: 15, hora: '20:00', monto: 2.5 },
+  ]);
+
+  const vacio = construirItemConcepto({ origen: 'DEUDA', idTipoDeuda: 3, modo: 'ESPECIFICA' });
+  assert.equal(vacio.ok, false);
+
+  const montoMalo = construirItemConcepto({
+    origen: 'COBRO',
+    idTipoCobros: 1,
+    modo: 'ESPECIFICA',
+    seleccion: new Set(['15:20:00']),
+    montos: new Map([['15:20:00', '-1']]),
+  });
+  assert.equal(montoMalo.ok, false);
+});
+
+test('porcentajes y montos se validan y redondean a dos decimales', () => {
+  assert.equal(parsearPorcentaje('50'), 50);
+  assert.equal(parsearPorcentaje('12,345'), 12.35);
+  assert.ok(Number.isNaN(parsearPorcentaje('101')));
+  assert.equal(parsearPorcentaje(''), null);
+  assert.equal(parsearMonto('2.5'), 2.5);
+  assert.ok(Number.isNaN(parsearMonto('-0.5')));
+});

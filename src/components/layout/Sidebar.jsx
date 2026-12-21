@@ -125,6 +125,12 @@ const MENU = [
     items: [
       { to: '/cobros', icon: 'fas fa-list-alt', label: 'Listado Cobros', permission: 'cobros.listado_cobros' },
       { to: '/tipo-cobros', icon: 'fas fa-tags', label: 'Tipo Cobros', permission: 'cobros.tipos_cobros' },
+      {
+        to: '/configuracion-retenciones',
+        icon: 'fas fa-sliders-h',
+        label: 'Config. Retenciones',
+        permissionsAny: ['cobros.tipos_cobros', 'administracion.gestion_sucursales', 'administracion.gestion_socios'],
+      },
       { to: '/caja-cobros', icon: 'fas fa-cash-register', label: 'Caja Cobros', permission: 'cobros.caja_cobros' },
       { to: '/cartera-socio', icon: 'fas fa-wallet', label: 'Cartera Socio', permission: 'cobros.cartera_socio' },
       { to: '/multas', icon: 'fas fa-gavel', label: 'Multas', permission: 'cobros.multas' },
@@ -214,8 +220,10 @@ export const Sidebar = ({ isOpen = false, onNavigate }) => {
     return MENU.map(cat => ({
       ...cat,
       items: cat.items.filter(item => {
-        // Si no tiene permiso requerido, ocultar
-        if (item.permission && !hasPermission(item.permission)) return false;
+        // Si no tiene ninguno de los permisos requeridos, ocultar
+        if (item.permissionsAny?.length) {
+          if (!item.permissionsAny.some((permiso) => hasPermission(permiso))) return false;
+        } else if (item.permission && !hasPermission(item.permission)) return false;
         // Los enlaces externos solo se muestran si están configurados
         if (item.external && !item.href) return false;
         // Si no tiene rol requerido, ocultar

@@ -1,0 +1,293 @@
+export const MODOS_RETENCION = {
+  NORMAL: 'NORMAL',
+  AGENCIA: 'AGENCIA',
+  SIN_RETENCION: 'SIN_RETENCION',
+  SIN_RETENCION_TOTAL: 'SIN_RETENCION_TOTAL',
+};
+
+export const OPCIONES_MODO = [
+  { value: MODOS_RETENCION.NORMAL, label: 'Normal (busero / agencia)' },
+  { value: MODOS_RETENCION.AGENCIA, label: '% de la agencia' },
+  { value: MODOS_RETENCION.SIN_RETENCION, label: 'Sin retención de %' },
+  { value: MODOS_RETENCION.SIN_RETENCION_TOTAL, label: 'Sin retención total' },
+];
+
+export const DIAS_CORTOS = {
+  lunes: 'Lun',
+  martes: 'Mar',
+  miercoles: 'Mié',
+  jueves: 'Jue',
+  viernes: 'Vie',
+  sabado: 'Sáb',
+  domingo: 'Dom',
+};
+
+export const esModoValido = (modo) => Object.values(MODOS_RETENCION).includes(modo);
+
+export const etiquetaModo = (modo) => {
+  if (modo === MODOS_RETENCION.SIN_RETENCION_TOTAL) return 'Sin retención total';
+  if (modo === MODOS_RETENCION.SIN_RETENCION) return 'Sin retención de %';
+  if (modo === MODOS_RETENCION.AGENCIA) return '% de la agencia';
+  return 'Normal';
+};
+
+export const etiquetaModoCorta = (modo) => {
+  if (modo === MODOS_RETENCION.SIN_RETENCION_TOTAL) return 'Entrega completa';
+  if (modo === MODOS_RETENCION.SIN_RETENCION) return 'Sin retención';
+  if (modo === MODOS_RETENCION.AGENCIA) return '% Agencia';
+  return 'Normal';
+};
+
+export const colorModo = (modo) => {
+  if (modo === MODOS_RETENCION.SIN_RETENCION_TOTAL) return 'bg-rose-600 text-white border-rose-700';
+  if (modo === MODOS_RETENCION.SIN_RETENCION) return 'bg-rose-100 text-rose-700 border-rose-200';
+  if (modo === MODOS_RETENCION.AGENCIA) return 'bg-indigo-100 text-indigo-700 border-indigo-200';
+  return 'bg-slate-100 text-slate-600 border-slate-200';
+};
+
+export const dinero = (valor) => `$${Number(valor || 0).toFixed(2)}`;
+
+/** Clave de ruta completa (`id:`) o de horario específico (`id:HH:MM`). */
+export const claveRuta = (idRuta) => `${Number(idRuta)}:`;
+export const claveFrecuencia = (idRuta, hora = '') => `${Number(idRuta)}:${hora || ''}`;
+
+export const separarClave = (clave) => {
+  const texto = String(clave ?? '');
+  const separador = texto.indexOf(':');
+  if (separador < 0) return { idRuta: 0, hora: '' };
+  return {
+    idRuta: Number(texto.slice(0, separador)) || 0,
+    hora: texto.slice(separador + 1),
+  };
+};
+
+export const parsearPorcentaje = (valor) => {
+  const texto = String(valor ?? '').trim();
+  if (!texto) return null;
+  const numero = Number(texto.replace(',', '.'));
+  if (!Number.isFinite(numero) || numero < 0 || numero > 100) return NaN;
+  return Math.round(numero * 100) / 100;
+};
+
+export const parsearMonto = (valor) => {
+  const texto = String(valor ?? '').trim();
+  if (!texto) return null;
+  const numero = Number(texto.replace(',', '.'));
+  if (!Number.isFinite(numero) || numero < 0) return NaN;
+  return Math.round(numero * 100) / 100;
+};
+
+export const modoEfectivoRuta = (estado, idRuta) => (
+  estado.porRuta.get(Number(idRuta)) || estado.modoGeneral
+);
+
+export const modoEfectivoFrecuencia = (estado, idRuta, hora) => (
+  estado.porFrecuencia.get(claveFrecuencia(idRuta, hora))
+  || modoEfectivoRuta(estado, idRuta)
+);
+
+const clonarEstado = (estado) => ({
+  modoGeneral: estado.modoGeneral,
+  porRuta: new Map(estado.porRuta),
+  porFrecuencia: new Map(estado.porFrecuencia),
+});
+
+const limpiarExcepcionesRedundantes = (estado, idRuta) => {
+  const efectivoRuta = modoEfectivoRuta(estado, idRuta);
+  const prefijo = `${Number(idRuta)}:`;
+  for (const [clave, modo] of estado.porFrecuencia.entries()) {
+    if (clave.startsWith(prefijo) && modo === efectivoRuta) {
+      estado.porFrecuencia.delete(clave);
+    }
+  }
+};
+
+/**
+ * Estado editable de los modos por ruta/horario a partir de la configuración
+ * guardada. Solo conserva excepciones explícitas que difieren de lo heredado.
+ */
+export const construirEstadoModos = ({ modoGeneral = MODOS_RETENCION.NORMAL, rutas = [] } = {}) => {
+  const general = esModoValido(modoGeneral) ? modoGeneral : MODOS_RETENCION.NORMAL;
+  const estado = { modoGeneral: general, porRuta: new Map(), porFrecuencia: new Map() };
+
+  for (const ruta of rutas || []) {
+    const idRuta = Number(ruta.id_ruta);
+    if (!idRuta) continue;
+    if (
+      ruta.configurada_ruta
+      && esModoValido(ruta.modo_ruta)
+      && ruta.modo_ruta !== general
+    ) {
+      estado.porRuta.set(idRuta, ruta.modo_ruta);
+    }
+    const efectivoRuta = estado.porRuta.get(idRuta) || general;
+    for (const f of ruta.frecuencias || []) {
+      if (!f.configurada) continue;
+      const modo = esModoValido(f.modo) ? f.modo : MODOS_RETENCION.NORMAL;
+      if (modo !== efectivoRuta) {
+        estado.porFrecuencia.set(claveFrecuencia(idRuta, f.hora), modo);
+      }
+    }
+  }
+
+  return estado;
+};
+
+export const cambiarModoGeneral = (estado, modo) => {
+  const nuevoModo = esModoValido(modo) ? modo : MODOS_RETENCION.NORMAL;
+  const siguiente = clonarEstado(estado);
+  siguiente.modoGeneral = nuevoModo;
+
+  for (const [idRuta, modoRuta] of [...siguiente.porRuta.entries()]) {
+    if (modoRuta === nuevoModo) siguiente.porRuta.delete(idRuta);
+  }
+  const rutasAfectadas = new Set([
+    ...siguiente.porRuta.keys(),
+    ...[...siguiente.porFrecuencia.keys()].map((clave) => separarClave(clave).idRuta),
+  ]);
+  for (const idRuta of rutasAfectadas) limpiarExcepcionesRedundantes(siguiente, idRuta);
+  return siguiente;
+};
+
+export const cambiarModoRuta = (estado, idRuta, modo) => {
+  const id = Number(idRuta);
+  const nuevoModo = esModoValido(modo) ? modo : MODOS_RETENCION.NORMAL;
+  const siguiente = clonarEstado(estado);
+  if (nuevoModo === siguiente.modoGeneral) siguiente.porRuta.delete(id);
+  else siguiente.porRuta.set(id, nuevoModo);
+  limpiarExcepcionesRedundantes(siguiente, id);
+  return siguiente;
+};
+
+export const cambiarModoFrecuencia = (estado, idRuta, hora, modo) => {
+  const nuevoModo = esModoValido(modo) ? modo : MODOS_RETENCION.NORMAL;
+  const siguiente = clonarEstado(estado);
+  const clave = claveFrecuencia(idRuta, hora);
+  if (nuevoModo === modoEfectivoRuta(siguiente, idRuta)) siguiente.porFrecuencia.delete(clave);
+  else siguiente.porFrecuencia.set(clave, nuevoModo);
+  return siguiente;
+};
+
+export const contarExcepcionesModos = (estado) => (
+  estado.porRuta.size + estado.porFrecuencia.size
+);
+
+/** Payload para POST /sucursal/retencionesFrecuencia. */
+export const construirPayloadModos = (estado) => {
+  const items = [];
+  for (const [idRuta, modo] of estado.porRuta.entries()) {
+    if (modo !== estado.modoGeneral) items.push({ id_ruta: Number(idRuta), hora: '', modo });
+  }
+  for (const [clave, modo] of estado.porFrecuencia.entries()) {
+    const { idRuta, hora } = separarClave(clave);
+    if (!idRuta) continue;
+    if (modo !== modoEfectivoRuta(estado, idRuta)) {
+      items.push({ id_ruta: idRuta, hora, modo });
+    }
+  }
+  return { modo_general: estado.modoGeneral, items };
+};
+
+/**
+ * Todas las claves de frecuencia de las rutas. Las rutas sin horarios usan su
+ * clave de ruta completa (`id:`). `excluirClave` permite construir "todas
+ * menos esa hora".
+ */
+export const todasLasFrecuenciasDeRutas = (rutas = [], excluirClave = null) => {
+  const claves = [];
+  for (const ruta of rutas || []) {
+    const idRuta = Number(ruta.id_ruta);
+    if (!idRuta) continue;
+    const frecuencias = ruta.frecuencias || [];
+    if (frecuencias.length === 0) {
+      const clave = claveRuta(idRuta);
+      if (clave !== excluirClave) claves.push(clave);
+      continue;
+    }
+    for (const f of frecuencias) {
+      const clave = claveFrecuencia(idRuta, f.hora);
+      if (clave !== excluirClave) claves.push(clave);
+    }
+  }
+  return claves;
+};
+
+export const rutaEstaCompleta = (seleccion, idRuta) => (
+  seleccion.has(claveRuta(Number(idRuta)))
+);
+
+export const alternarRutaCompleta = (seleccion, idRuta, frecuencias = []) => {
+  const siguiente = new Set(seleccion);
+  const id = Number(idRuta);
+  const completa = rutaEstaCompleta(siguiente, id);
+  siguiente.delete(claveRuta(id));
+  for (const f of frecuencias || []) siguiente.delete(claveFrecuencia(id, f.hora));
+  if (!completa) siguiente.add(claveRuta(id));
+  return siguiente;
+};
+
+/**
+ * Marca/desmarca una hora. Si la ruta está marcada como "toda la ruta", al
+ * desmarcar una hora se queda con las demás: "todas menos esa".
+ */
+export const alternarHoraRuta = (seleccion, idRuta, hora, frecuencias = []) => {
+  const siguiente = new Set(seleccion);
+  const id = Number(idRuta);
+  const clave = claveFrecuencia(id, hora);
+  const completa = rutaEstaCompleta(siguiente, id);
+
+  if (siguiente.has(clave) && !completa) {
+    siguiente.delete(clave);
+    return siguiente;
+  }
+
+  if (completa) {
+    siguiente.delete(claveRuta(id));
+    for (const f of frecuencias || []) {
+      if (f.hora !== hora) siguiente.add(claveFrecuencia(id, f.hora));
+    }
+    return siguiente;
+  }
+
+  siguiente.add(clave);
+  return siguiente;
+};
+
+/** Construye el item de un concepto para POST /sucursal/conceptosFrecuencia. */
+export const construirItemConcepto = ({
+  origen,
+  idTipoCobros = 0,
+  idTipoDeuda = 0,
+  modo = 'TODAS',
+  seleccion = new Set(),
+  montos = new Map(),
+} = {}) => {
+  const base = {
+    origen,
+    id_tipo_cobros: origen === 'COBRO' ? Number(idTipoCobros) : 0,
+    id_tipo_deuda: origen === 'DEUDA' ? Number(idTipoDeuda) : 0,
+  };
+
+  if (modo !== 'ESPECIFICA') {
+    return { ok: true, item: { ...base, todas: true, frecuencias: [] } };
+  }
+  if (!seleccion || seleccion.size === 0) {
+    return { ok: false, error: 'Marca al menos una ruta u hora, o usa «Todas las frecuencias».' };
+  }
+
+  const frecuencias = [];
+  for (const clave of seleccion) {
+    const { idRuta, hora } = separarClave(clave);
+    if (!idRuta) continue;
+    const monto = parsearMonto(montos?.get(clave));
+    if (Number.isNaN(monto)) {
+      return { ok: false, error: 'Hay un monto por frecuencia inválido (debe ser un número mayor o igual a 0).' };
+    }
+    frecuencias.push({ id_ruta: idRuta, hora, monto });
+  }
+  if (frecuencias.length === 0) {
+    return { ok: false, error: 'Marca al menos una ruta u hora, o usa «Todas las frecuencias».' };
+  }
+  frecuencias.sort((a, b) => (a.id_ruta - b.id_ruta) || a.hora.localeCompare(b.hora));
+  return { ok: true, item: { ...base, todas: false, frecuencias } };
+};
