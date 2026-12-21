@@ -22,6 +22,10 @@ import {
   filtrarTiposCobro,
   listarExcepcionesRuta,
   aplicarConfiguracionRuta,
+  estadoConceptoEnRuta,
+  listarTiposCobroEnRuta,
+  actualizarConceptoEnRuta,
+  construirItemTiposCobroRuta,
 } from '../src/utils/retencionesConfigUtils.js';
 
 const rutasBase = [
@@ -331,4 +335,101 @@ test('configura una ruta completa o solo algunas horas con su modo de retención
   });
   assert.deepEqual(listarExcepcionesRuta(estado, 15), { modoRuta: '', horas: [] });
   assert.equal(construirPayloadModos(estado).items.length, 0);
+});
+
+test('tipos de cobro por ruta: toda la ruta o solo algunas horas', () => {
+  const rutas = [
+    {
+      id_ruta: 15,
+      nombre_ruta: 'Tena - Ambato',
+      frecuencias: [{ hora: '07:00' }, { hora: '20:00' }],
+    },
+    {
+      id_ruta: 4,
+      nombre_ruta: 'Tena - Quito',
+      frecuencias: [{ hora: '08:00' }],
+    },
+  ];
+  const conceptos = [
+    {
+      key: 'COBRO:1',
+      origen: 'COBRO',
+      id_tipo_cobros: 1,
+      nombre: 'CUOTA ACCIDENTES',
+      monto: 1,
+      aplica_sucursal: true,
+      activo_global: true,
+      todas: true,
+      frecuencias: [],
+    },
+    {
+      key: 'DEUDA:2',
+      origen: 'DEUDA',
+      id_tipo_deuda: 2,
+      nombre: 'MULTA',
+      aplica_sucursal: true,
+      activo_global: true,
+      todas: true,
+      frecuencias: [],
+    },
+    {
+      key: 'COBRO:3',
+      origen: 'COBRO',
+      id_tipo_cobros: 3,
+      nombre: 'SEGURO',
+      monto: 2,
+      aplica_sucursal: true,
+      activo_global: true,
+      todas: false,
+      frecuencias: [
+        { id_ruta: 15, hora: '', monto: 1.5 },
+        { id_ruta: 4, hora: '08:00', monto: null },
+      ],
+    },
+  ];
+
+  assert.deepEqual(estadoConceptoEnRuta(conceptos[0], 15), { activo: true, alcance: 'TODA', horas: [] });
+  assert.deepEqual(estadoConceptoEnRuta(conceptos[2], 15), { activo: true, alcance: 'TODA', horas: [] });
+  assert.deepEqual(estadoConceptoEnRuta(conceptos[2], 4), { activo: true, alcance: 'HORAS', horas: ['08:00'] });
+
+  assert.deepEqual(
+    listarTiposCobroEnRuta(conceptos, 15).map((t) => [t.key, t.alcance]),
+    [['COBRO:1', 'TODA'], ['COBRO:3', 'TODA']]
+  );
+
+  let resultado = construirItemTiposCobroRuta(
+    conceptos[0],
+    { idRuta: 15, activo: true, alcance: 'HORAS', horas: ['07:00'] },
+    rutas
+  );
+  assert.equal(resultado.ok, true);
+  assert.equal(resultado.item.todas, false);
+  assert.deepEqual(resultado.item.frecuencias, [
+    { id_ruta: 4, hora: '', monto: null },
+    { id_ruta: 15, hora: '07:00', monto: null },
+  ]);
+
+  resultado = construirItemTiposCobroRuta(
+    conceptos[2],
+    { idRuta: 15, activo: true, alcance: 'HORAS', horas: ['20:00'] },
+    rutas
+  );
+  assert.equal(resultado.ok, true);
+  assert.deepEqual(resultado.item.frecuencias, [
+    { id_ruta: 4, hora: '08:00', monto: null },
+    { id_ruta: 15, hora: '20:00', monto: 1.5 },
+  ]);
+
+  const soloRuta = { ...conceptos[2], frecuencias: [{ id_ruta: 15, hora: '', monto: null }] };
+  assert.equal(actualizarConceptoEnRuta(soloRuta, { idRuta: 15, activo: false }, rutas).seleccion.size, 0);
+  assert.equal(construirItemTiposCobroRuta(soloRuta, { idRuta: 15, activo: false }, rutas).ok, false);
+
+  const todas = construirItemTiposCobroRuta(
+    conceptos[0],
+    { idRuta: 15, activo: true, alcance: 'TODA' },
+    rutas
+  );
+  assert.equal(todas.ok, true);
+  assert.equal(todas.item.todas, true);
+  assert.deepEqual(todas.item.frecuencias, []);
 });
