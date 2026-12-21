@@ -190,13 +190,15 @@ export const ConfiguracionRetencionesPage = () => {
     });
   };
 
+  const cargandoConfig = loadingConfig || !config;
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4">
       <div>
         <p className="text-[10px] font-black uppercase tracking-widest text-indigo-500">Configuración</p>
         <h1 className="text-xl font-black text-slate-800">Retenciones</h1>
         <p className="text-xs font-semibold text-slate-500">
-          Elige una agencia y configura su sucursal, buseros y viajes/rutas.
+          Elige una sucursal y configura sus tipos de cobro, buseros y viajes/rutas.
         </p>
       </div>
 
@@ -208,11 +210,64 @@ export const ConfiguracionRetencionesPage = () => {
         </div>
       ) : (
         <>
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="p-4 sm:p-5">
-              <div className="min-w-[220px]">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+            <div className="grid grid-cols-3 gap-2">
+              {TABS.map((item) => {
+                const activo = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={`flex h-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                      activo
+                        ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/10'
+                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                      activo ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-100 text-slate-500'
+                    }`}>
+                      <i className={`${item.icon} text-xs`} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className={`block text-[11px] font-black leading-tight sm:text-xs ${
+                        activo ? 'text-indigo-800' : 'text-slate-700'
+                      }`}>
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 hidden text-[10px] font-semibold leading-snug text-slate-500 md:block">
+                        {item.descripcion}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {tab === 'rutas' && config && !habilitado && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5">
+              <p className="text-[11px] font-semibold text-amber-900">
+                <i className="fas fa-lock mr-1.5" />
+                La configuración de <b>tipos de cobro por ruta y hora</b> está desactivada.
+              </p>
+              <button
+                type="button"
+                onClick={activarFrecuencias}
+                disabled={activando}
+                className="h-8 rounded-lg bg-amber-600 px-3 text-[10px] font-black uppercase tracking-wider text-white shadow-sm hover:bg-amber-700 disabled:opacity-60"
+              >
+                {activando ? 'Activando...' : 'Activar por ruta y hora'}
+              </button>
+            </div>
+          )}
+
+          {tab === 'sucursales' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
                 <label className="mb-1 block text-[10px] font-black uppercase tracking-widest text-slate-400">
-                  Agencia / sucursal
+                  Buscar sucursal
                 </label>
                 <select
                   value={idSucursal}
@@ -238,71 +293,14 @@ export const ConfiguracionRetencionesPage = () => {
                   </p>
                 )}
               </div>
-            </div>
 
-            {config && !habilitado && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-y border-amber-100 bg-amber-50 px-4 py-2.5 sm:px-5">
-                <p className="text-[11px] font-semibold text-amber-900">
-                  <i className="fas fa-lock mr-1.5" />
-                  La configuración de <b>retención por ruta y hora</b> está desactivada. Lo demás sí se puede editar.
-                </p>
-                <button
-                  type="button"
-                  onClick={activarFrecuencias}
-                  disabled={activando}
-                  className="h-8 rounded-lg bg-amber-600 px-3 text-[10px] font-black uppercase tracking-wider text-white shadow-sm hover:bg-amber-700 disabled:opacity-60"
-                >
-                  {activando ? 'Activando...' : 'Activar por ruta y hora'}
-                </button>
-              </div>
-            )}
-
-            <div className="border-t border-slate-100 p-3 sm:p-4">
-              <div className="grid grid-cols-3 gap-2">
-                {TABS.map((item) => {
-                  const activo = tab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setTab(item.id)}
-                      className={`flex h-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
-                        activo
-                          ? 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-500/10'
-                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-                        activo ? 'bg-indigo-100 text-indigo-600' : 'bg-slate-100 text-slate-500'
-                      }`}>
-                        <i className={`${item.icon} text-xs`} />
-                      </span>
-                      <span className="min-w-0">
-                        <span className={`block text-[11px] font-black leading-tight sm:text-xs ${
-                          activo ? 'text-indigo-800' : 'text-slate-700'
-                        }`}>
-                          {item.title}
-                        </span>
-                        <span className="mt-0.5 hidden text-[10px] font-semibold leading-snug text-slate-500 md:block">
-                          {item.descripcion}
-                        </span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {loadingConfig || !config ? (
-            <div className="space-y-3">
-              <div className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-              <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
-            </div>
-          ) : (
-            <>
-              {tab === 'sucursales' && (
-                <div className="space-y-4">
+              {cargandoConfig ? (
+                <div className="space-y-3">
+                  <div className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+                  <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+                </div>
+              ) : (
+                <>
                   <SucursalPorcentajePanel
                     porcentaje={porcentaje}
                     porcentajeGuardado={porcentajeGuardado}
@@ -320,25 +318,41 @@ export const ConfiguracionRetencionesPage = () => {
                     idSucursal={config.id_sucursal}
                     onConceptosActualizados={actualizarConceptos}
                   />
-                </div>
+                </>
               )}
-              {tab === 'buseros' && (
-                <BuserosRetencionPanel
-                  key={`buseros-${config.id_sucursal}`}
-                  idSucursal={config.id_sucursal}
-                  porcentajeSucursal={porcentajeGuardado}
-                />
-              )}
-              {tab === 'rutas' && (
-                <RutasRetencionPanel
-                  key={`rutas-${config.id_sucursal}`}
-                  config={config}
-                  idSucursal={config.id_sucursal}
-                  habilitado={habilitado}
-                  onConceptosActualizados={actualizarConceptos}
-                />
-              )}
-            </>
+            </div>
+          )}
+
+          {tab === 'buseros' && (
+            cargandoConfig ? (
+              <div className="space-y-3">
+                <div className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+                <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+              </div>
+            ) : (
+              <BuserosRetencionPanel
+                key={`buseros-${config.id_sucursal}`}
+                idSucursal={config.id_sucursal}
+                porcentajeSucursal={porcentajeGuardado}
+              />
+            )
+          )}
+
+          {tab === 'rutas' && (
+            cargandoConfig ? (
+              <div className="space-y-3">
+                <div className="h-24 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+                <div className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white" />
+              </div>
+            ) : (
+              <RutasRetencionPanel
+                key={`rutas-${config.id_sucursal}`}
+                config={config}
+                idSucursal={config.id_sucursal}
+                habilitado={habilitado}
+                onConceptosActualizados={actualizarConceptos}
+              />
+            )
           )}
         </>
       )}
