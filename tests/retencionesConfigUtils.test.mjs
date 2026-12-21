@@ -6,6 +6,9 @@ import {
   cambiarModoGeneral,
   cambiarModoRuta,
   cambiarModoFrecuencia,
+  establecerExcepcionModo,
+  quitarExcepcionModo,
+  listarExcepcionesModos,
   construirPayloadModos,
   todasLasFrecuenciasDeRutas,
   alternarHoraRuta,
@@ -21,6 +24,7 @@ import {
 const rutasBase = [
   {
     id_ruta: 15,
+    nombre_ruta: 'Tena - Ambato',
     frecuencias: [
       { hora: '07:00', activo: true },
       { hora: '12:30', activo: true },
@@ -29,10 +33,12 @@ const rutasBase = [
   },
   {
     id_ruta: 4,
+    nombre_ruta: 'Tena - Baeza - Quito',
     frecuencias: [{ hora: '08:00', activo: true }],
   },
   {
     id_ruta: 99,
+    nombre_ruta: 'Ruta sin horario',
     frecuencias: [],
   },
 ];
@@ -206,6 +212,42 @@ test('el item de concepto expresa «todas» y frecuencias específicas con monto
     montos: new Map([['15:20:00', '-1']]),
   });
   assert.equal(montoMalo.ok, false);
+});
+
+test('agregar, listar y quitar excepciones de modo', () => {
+  let estado = { modoGeneral: 'NORMAL', porRuta: new Map(), porFrecuencia: new Map() };
+
+  estado = establecerExcepcionModo(estado, { idRuta: 15, hora: '', modo: 'AGENCIA' });
+  estado = establecerExcepcionModo(estado, { idRuta: 15, hora: '20:00', modo: 'NORMAL' });
+  estado = establecerExcepcionModo(estado, { idRuta: 4, hora: '', modo: 'SIN_RETENCION_TOTAL' });
+
+  const lista = listarExcepcionesModos(estado, rutasBase);
+  assert.deepEqual(
+    lista.map((x) => [x.rutaNombre, x.detalle, x.modo]),
+    [
+      ['Tena - Ambato', 'Toda la ruta', 'AGENCIA'],
+      ['Tena - Ambato', 'Hora 20:00', 'NORMAL'],
+      ['Tena - Baeza - Quito', 'Toda la ruta', 'SIN_RETENCION_TOTAL'],
+    ]
+  );
+
+  estado = quitarExcepcionModo(estado, 15, '');
+  assert.equal(estado.porRuta.has(15), false);
+  assert.equal(estado.porFrecuencia.has('15:20:00'), false);
+
+  estado = quitarExcepcionModo(estado, 4, '');
+  assert.equal(listarExcepcionesModos(estado, rutasBase).length, 0);
+});
+
+test('una excepción con el mismo modo que ya aplica no queda guardada', () => {
+  const estado = {
+    modoGeneral: 'NORMAL',
+    porRuta: new Map(),
+    porFrecuencia: new Map(),
+  };
+  const igual = establecerExcepcionModo(estado, { idRuta: 15, hora: '', modo: 'NORMAL' });
+  assert.equal(igual.porRuta.has(15), false);
+  assert.equal(listarExcepcionesModos(igual, rutasBase).length, 0);
 });
 
 test('porcentajes y montos se validan y redondean a dos decimales', () => {

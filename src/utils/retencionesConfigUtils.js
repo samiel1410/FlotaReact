@@ -12,6 +12,39 @@ export const OPCIONES_MODO = [
   { value: MODOS_RETENCION.SIN_RETENCION_TOTAL, label: 'Sin retención total' },
 ];
 
+
+export const OPCIONES_MODO_SIMPLE = [
+  {
+    value: MODOS_RETENCION.NORMAL,
+    label: 'Normal',
+    descripcion: 'Cobra el % del busero; si no tiene, el % de la agencia.',
+  },
+  {
+    value: MODOS_RETENCION.AGENCIA,
+    label: '% de la agencia',
+    descripcion: 'Cobra siempre el % de la agencia.',
+  },
+  {
+    value: MODOS_RETENCION.SIN_RETENCION,
+    label: 'Sin retención de comisión',
+    descripcion: 'No descuenta el % de comisión; las cuotas y multas siguen aplicando.',
+  },
+  {
+    value: MODOS_RETENCION.SIN_RETENCION_TOTAL,
+    label: 'No retener nada (entrega completa)',
+    descripcion: 'No descuenta % ni cuotas ni deudas.',
+  },
+];
+
+export const descripcionModo = (modo) => (
+  OPCIONES_MODO_SIMPLE.find((op) => op.value === modo)?.descripcion
+  || OPCIONES_MODO_SIMPLE[0].descripcion
+);
+
+export const etiquetaModoSimple = (modo) => (
+  OPCIONES_MODO_SIMPLE.find((op) => op.value === modo)?.label || 'Normal'
+);
+
 export const DIAS_CORTOS = {
   lunes: 'Lun',
   martes: 'Mar',
@@ -251,6 +284,74 @@ export const alternarHoraRuta = (seleccion, idRuta, hora, frecuencias = []) => {
 
   siguiente.add(clave);
   return siguiente;
+};
+
+
+/** Aplica una excepción de modo a una ruta completa o a una hora concreta. */
+export const establecerExcepcionModo = (estado, { idRuta, hora = '', modo } = {}) => {
+  const id = Number(idRuta);
+  if (!id) return clonarEstado(estado);
+  return hora
+    ? cambiarModoFrecuencia(estado, id, hora, modo)
+    : cambiarModoRuta(estado, id, modo);
+};
+
+/** Quita una excepción de ruta u hora y limpia las que quedan redundantes. */
+export const quitarExcepcionModo = (estado, idRuta, hora = '') => {
+  const id = Number(idRuta);
+  const siguiente = clonarEstado(estado);
+  if (!id) return siguiente;
+  if (hora) {
+    siguiente.porFrecuencia.delete(claveFrecuencia(id, hora));
+    return siguiente;
+  }
+  siguiente.porRuta.delete(id);
+  limpiarExcepcionesRedundantes(siguiente, id);
+  return siguiente;
+};
+
+/** Lista legible de excepciones (ruta completa u hora) para la pantalla simple. */
+export const listarExcepcionesModos = (estado, rutas = []) => {
+  const nombreRuta = (idRuta) => (
+    (rutas || []).find((r) => Number(r.id_ruta) === Number(idRuta))?.nombre_ruta
+    || `Ruta #${idRuta}`
+  );
+  const items = [];
+
+  for (const [idRuta, modo] of estado.porRuta.entries()) {
+    if (modo === estado.modoGeneral) continue;
+    items.push({
+      tipo: 'ruta',
+      idRuta: Number(idRuta),
+      hora: '',
+      modo,
+      rutaNombre: nombreRuta(idRuta),
+      detalle: 'Toda la ruta',
+    });
+  }
+
+  for (const [clave, modo] of estado.porFrecuencia.entries()) {
+    const { idRuta, hora } = separarClave(clave);
+    if (!idRuta || !hora) continue;
+    if (modo === modoEfectivoRuta(estado, idRuta)) continue;
+    items.push({
+      tipo: 'hora',
+      idRuta,
+      hora,
+      modo,
+      rutaNombre: nombreRuta(idRuta),
+      detalle: `Hora ${hora}`,
+    });
+  }
+
+  return items.sort((a, b) => {
+    const porRuta = a.rutaNombre.localeCompare(b.rutaNombre, 'es');
+    if (porRuta !== 0) return porRuta;
+    const aCompleta = a.hora === '';
+    const bCompleta = b.hora === '';
+    if (aCompleta !== bCompleta) return aCompleta ? -1 : 1;
+    return a.hora.localeCompare(b.hora);
+  });
 };
 
 /** Construye el item de un concepto para POST /sucursal/conceptosFrecuencia. */

@@ -26,12 +26,12 @@ const BuseroRetencionRow = ({ busero, porcentajeSucursal, onGuardado }) => {
     && !invalido
     && Math.abs(porcentajeNum - Number(busero.porcentaje_individual ?? 0)) > 0.0001;
   const dirty = cambioUso || cambioValor;
-  const inactivo = Number(busero.estado) === 0;
+  const porcentajeOficina = Number(porcentajeSucursal || 0);
 
   const guardar = async () => {
     if (saving || !dirty) return;
     if (invalido) {
-      toast.error('Escribe un porcentaje individual entre 0 y 100.');
+      toast.error('Escribe un porcentaje entre 0 y 100.');
       return;
     }
     setSaving(true);
@@ -74,114 +74,93 @@ const BuseroRetencionRow = ({ busero, porcentajeSucursal, onGuardado }) => {
     );
   };
 
-  const porcentajeOficina = Number(porcentajeSucursal || 0);
-
   return (
-    <div className={`rounded-xl border bg-white px-3 py-2.5 transition-all ${dirty ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-200'}`}>
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-[10px] font-black text-indigo-600">
-          {inicialesDe(busero.nombre_completo)}
-        </div>
+    <div className={`flex flex-wrap items-center gap-3 px-4 py-3 transition-all ${dirty ? 'bg-indigo-50/40' : 'bg-white'}`}>
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-[10px] font-black text-indigo-600">
+        {inicialesDe(busero.nombre_completo)}
+      </div>
 
-        <div className="min-w-[170px] flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <p className="text-xs font-black uppercase tracking-tight text-slate-800">
-              {busero.nombre_completo || `Busero #${busero.id_socio}`}
-            </p>
-            {inactivo && (
-              <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[8px] font-black text-slate-500">
-                INACTIVO
-              </span>
-            )}
-            {busero.origen_config === 'socio_retencion_config' && (
-              <span
-                className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[8px] font-black text-indigo-600"
-                title="Configurado desde esta pantalla de retenciones"
-              >
-                CONFIG. PROPIA
-              </span>
-            )}
-          </div>
-          <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
-            {busero.codigo ? `Código ${busero.codigo} · ` : ''}
-            {busero.cedula || 'Sin cédula'}
+      <div className="min-w-[170px] flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <p className="text-xs font-black uppercase tracking-tight text-slate-800">
+            {busero.nombre_completo || `Busero #${busero.id_socio}`}
           </p>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <label
-            className={`flex cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[10px] font-black transition-all ${
-              usaIndividual
-                ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
-                : 'border-slate-200 bg-white text-slate-500'
-            }`}
-            title="Si se desmarca, el busero usa el % de retención de la oficina."
-          >
-            <input
-              type="checkbox"
-              checked={usaIndividual}
-              disabled={saving}
-              onChange={(e) => setUsaIndividual(e.target.checked)}
-              className="h-3.5 w-3.5 accent-indigo-600"
-            />
-            % individual
-          </label>
-
-          {usaIndividual ? (
-            <div className="relative w-24">
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100"
-                value={porcentaje}
-                disabled={saving}
-                onChange={(e) => setPorcentaje(e.target.value)}
-                placeholder="Ej: 12.50"
-                className={`h-8 w-full rounded-lg border bg-white pl-2 pr-6 text-right font-mono text-[11px] font-black outline-none focus:ring-2 focus:ring-indigo-500/10 ${
-                  invalido ? 'border-rose-300 text-rose-700' : 'border-slate-200 text-indigo-800 focus:border-indigo-400'
-                }`}
-              />
-              <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400">%</span>
-            </div>
-          ) : (
-            <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] font-black text-slate-600">
-              Oficina: {porcentajeOficina.toFixed(2)}%
+          {Number(busero.estado) === 0 && (
+            <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[8px] font-black text-slate-500">
+              INACTIVO
             </span>
           )}
+        </div>
+        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+          {busero.codigo ? `Código ${busero.codigo} · ` : ''}
+          {busero.cedula || 'Sin cédula'}
+        </p>
+        {!usaIndividual && (
+          <p className="mt-0.5 text-[10px] font-semibold text-slate-500">
+            Usa el <b className="text-slate-700">{porcentajeOficina.toFixed(2)}%</b> de la agencia
+          </p>
+        )}
+        {invalido && (
+          <p className="mt-0.5 text-[10px] font-bold text-rose-600">Escribe un porcentaje entre 0 y 100.</p>
+        )}
+      </div>
 
-          {dirty && (
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex cursor-pointer select-none items-center gap-1.5 text-[11px] font-bold text-slate-600">
+          <input
+            type="checkbox"
+            checked={usaIndividual}
+            disabled={saving}
+            onChange={(e) => setUsaIndividual(e.target.checked)}
+            className="h-4 w-4 rounded accent-indigo-600"
+          />
+          % propio
+        </label>
+
+        {usaIndividual && (
+          <div className="relative w-24">
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              max="100"
+              value={porcentaje}
+              disabled={saving}
+              onChange={(e) => setPorcentaje(e.target.value)}
+              placeholder="0.00"
+              className={`h-9 w-full rounded-lg border bg-white pl-2.5 pr-6 text-right font-mono text-xs font-black outline-none focus:ring-2 focus:ring-indigo-500/10 ${
+                invalido ? 'border-rose-300 text-rose-700' : 'border-slate-200 text-indigo-800 focus:border-indigo-400'
+              }`}
+            />
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400">%</span>
+          </div>
+        )}
+
+        {dirty && (
+          <>
             <button
               type="button"
               onClick={descartar}
               disabled={saving}
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[10px] font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
             >
-              Descartar
+              Cancelar
             </button>
-          )}
-          <button
-            type="button"
-            onClick={guardar}
-            disabled={saving || !dirty || invalido}
-            className="flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-[10px] font-bold text-white shadow-sm transition-all hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? (
-              <><i className="fas fa-circle-notch fa-spin" /> Guardando...</>
-            ) : (
-              <><i className="fas fa-save" /> Guardar</>
-            )}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={guardar}
+              disabled={saving || invalido}
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-[11px] font-bold text-white shadow-sm transition-all hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {saving ? (
+                <><i className="fas fa-circle-notch fa-spin" /> Guardando...</>
+              ) : (
+                <><i className="fas fa-save" /> Guardar</>
+              )}
+            </button>
+          </>
+        )}
       </div>
-
-      <p className={`mt-1.5 pl-11 text-[10px] font-semibold leading-snug ${invalido ? 'text-rose-600' : 'text-slate-500'}`}>
-        {invalido
-          ? 'Escribe un porcentaje entre 0 y 100.'
-          : usaIndividual
-            ? `En rutas u horas en modo Normal retendrá ${porcentajeNum.toFixed(2)}%; en modo «% de la agencia» se usará ${porcentajeOficina.toFixed(2)}%.`
-            : `Retendrá según el porcentaje de la oficina seleccionada (${porcentajeOficina.toFixed(2)}%), salvo excepciones configuradas en «Comisión por viaje y hora».`}
-      </p>
     </div>
   );
 };
@@ -193,7 +172,6 @@ export const BuserosRetencionPanel = ({
   const [busceros, setBusceros] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busqueda, setBusqueda] = useState('');
-  const [filtro, setFiltro] = useState('todos');
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -231,14 +209,10 @@ export const BuserosRetencionPanel = ({
 
   const filtrados = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
-    return busceros.filter((b) => {
-      if (filtro === 'individual' && b.usa_porcentaje_sucursal) return false;
-      if (filtro === 'oficina' && !b.usa_porcentaje_sucursal) return false;
-      if (!texto) return true;
-      return [b.nombre_completo, b.cedula, b.codigo]
-        .some((valor) => String(valor || '').toLowerCase().includes(texto));
-    });
-  }, [busceros, busqueda, filtro]);
+    if (!texto) return busceros;
+    return busceros.filter((b) => [b.nombre_completo, b.cedula, b.codigo]
+      .some((valor) => String(valor || '').toLowerCase().includes(texto)));
+  }, [busceros, busqueda]);
 
   const onGuardado = (idSocio, cambios) => {
     setBusceros((prev) => prev.map((b) => (
@@ -247,26 +221,17 @@ export const BuserosRetencionPanel = ({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-indigo-200 bg-indigo-50/60 px-4 py-3">
-        <div className="flex items-start gap-2.5">
-          <i className="fas fa-user-tie mt-0.5 text-indigo-600" />
-          <div className="space-y-1 text-[11px] font-semibold leading-snug text-slate-600">
-            <p>
-              El <b>porcentaje individual del busero</b> es general para todas las oficinas y se usa en los
-              viajes en modo <b>Normal</b>. Si la ruta u hora está configurada como <b>% de la agencia</b>,
-              manda el porcentaje de la oficina; si está como <b>Sin retención</b>, no se retiene comisión.
-            </p>
-            <p className="text-[10px] text-slate-500">
-              Sin porcentaje individual, el busero usa el % de retención de la oficina que despacha
-              ({Number(porcentajeSucursal || 0).toFixed(2)}% en la sucursal seleccionada).
-            </p>
-          </div>
-        </div>
+    <div className="space-y-3">
+      <div>
+        <h2 className="text-sm font-black text-slate-800">Porcentaje por busero</h2>
+        <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
+          Cada busero usa el <b>{Number(porcentajeSucursal || 0).toFixed(2)}%</b> de la agencia,
+          salvo que marques «% propio». El % propio aplica en los viajes en modo Normal.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
+        <div className="relative min-w-[200px] flex-1">
           <i className="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400" />
           <input
             type="text"
@@ -276,39 +241,21 @@ export const BuserosRetencionPanel = ({
             className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-xs font-bold text-slate-700 outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10"
           />
         </div>
-        <div className="flex items-center rounded-xl border border-slate-200 bg-white p-1">
-          {[
-            { id: 'todos', label: `Todos (${conteos.total})` },
-            { id: 'individual', label: `% individual (${conteos.individuales})` },
-            { id: 'oficina', label: `% oficina (${conteos.oficina})` },
-          ].map((op) => (
-            <button
-              key={op.id}
-              type="button"
-              onClick={() => setFiltro(op.id)}
-              className={`rounded-lg px-2.5 py-1.5 text-[10px] font-bold transition-all ${
-                filtro === op.id
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {op.label}
-            </button>
-          ))}
-        </div>
+        <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-500">
+          {conteos.total} busero(s) · {conteos.individuales} con % propio
+        </span>
       </div>
 
       {loading ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white py-14 text-slate-400">
-          <i className="fas fa-circle-notch fa-spin text-2xl text-indigo-500" />
-          <p className="text-xs font-bold">Cargando buseros...</p>
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-10 text-center text-xs font-bold text-slate-400">
+          <i className="fas fa-circle-notch fa-spin mr-2 text-indigo-500" /> Cargando buseros...
         </div>
       ) : filtrados.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-center text-xs font-bold text-slate-400">
+        <div className="rounded-xl border border-dashed border-slate-200 bg-white py-10 text-center text-xs font-bold text-slate-400">
           No hay buseros con ese criterio.
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
           {filtrados.map((busero) => (
             <BuseroRetencionRow
               key={`${busero.id_socio}:${idSucursal}`}
