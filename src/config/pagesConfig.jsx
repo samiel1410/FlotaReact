@@ -51,6 +51,16 @@ const formatFechaHora = (v, row) => {
   return `${fecha} ${hora.substring(0, 5)}`;
 };
 
+// Nombre del usuario en sesión para los pies de PDF (los scripts PHP lo reciben por query).
+const obtenerNombreImpresion = () => {
+  try {
+    const u = JSON.parse(sessionStorage.getItem('user_data') || localStorage.getItem('user_data') || '{}') || {};
+    return `${u.nombre_usuario || ''} ${u.apellido_usuario || ''}`.trim() || u.username || '';
+  } catch {
+    return '';
+  }
+};
+
 // `cuadre_caja` histórico solo distingue CUADRADO / SIN CUADRAR; el detalle
 // real (SOBRANTE o FALTANTE y su valor) está en estado_arqueo_caja.
 const renderCuadre = (v, row) => {
@@ -2361,15 +2371,11 @@ export const PAGES_CONFIG = {
         {
           id: 'pdf-a4',
           icon: 'fas fa-file-pdf',
-          label: 'Imprimir A4',
+          label: 'Reporte A4',
           color: 'bg-rose-600 hover:bg-rose-700 text-white',
           handler: (ctx) => {
             const filtros = ctx?.filters || {};
-            let impresor = '';
-            try {
-              const u = JSON.parse(sessionStorage.getItem('user_data') || localStorage.getItem('user_data') || '{}') || {};
-              impresor = `${u.nombre_usuario || ''} ${u.apellido_usuario || ''}`.trim() || u.username || '';
-            } catch { /* sesión no disponible */ }
+            const impresor = obtenerNombreImpresion();
             const params = new URLSearchParams();
             params.set('estado', filtros.estado || 'TODOS');
             if (filtros.usuario) params.set('usuario', filtros.usuario);
@@ -2381,6 +2387,41 @@ export const PAGES_CONFIG = {
         },
       ],
       custom: [
+        {
+          id: 'imprimir', icon: 'fas fa-print',
+          tooltip: 'Imprimir solicitud (POS / A4)',
+          color: 'text-slate-600 hover:bg-slate-50',
+          handler: async (row, ctx) => {
+            const numero = row.numero_detalle_caja ?? row.id_caja_detalle;
+            const eleccion = await Swal.fire({
+              title: `Imprimir solicitud #${numero}`,
+              html: '<span class="text-slate-500">Seleccione el formato del PDF</span>',
+              icon: 'question',
+              showDenyButton: true,
+              showCancelButton: true,
+              confirmButtonText: '<i class="fas fa-receipt"></i> POS (80mm)',
+              denyButtonText: '<i class="fas fa-file-pdf"></i> A4',
+              cancelButtonText: 'Cancelar',
+              confirmButtonColor: '#0f172a',
+              denyButtonColor: '#1d4ed8',
+              cancelButtonColor: '#64748b',
+            });
+            let formato = null;
+            if (eleccion.isConfirmed) formato = 'pos';
+            else if (eleccion.isDenied) formato = 'a4';
+            if (!formato) return;
+
+            const params = new URLSearchParams();
+            params.set('id_caja_detalle', row.id_caja_detalle);
+            params.set('formato', formato);
+            const impresor = obtenerNombreImpresion();
+            if (impresor) params.set('usuario_impresion', impresor);
+            const url = buildPdfUrl(`/php/pdfAprobacionSolicitud.php?${params.toString()}`);
+            const titulo = `Solicitud #${numero} · ${formato === 'pos' ? 'POS 80mm' : 'A4'}`;
+            if (ctx?.openPdfPreview) ctx.openPdfPreview(url, titulo);
+            else window.open(url, '_blank');
+          }
+        },
         {
           id: 'aprobar', icon: 'fas fa-check-circle',
           tooltip: 'Aprobar',
