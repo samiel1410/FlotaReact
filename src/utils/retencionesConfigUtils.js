@@ -397,3 +397,54 @@ export const construirItemConcepto = ({
 export const filtrarTiposCobro = (conceptos) => (
   Array.isArray(conceptos) ? conceptos.filter((c) => c?.origen === 'COBRO') : []
 );
+
+/** Excepciones guardadas de una ruta: modo para toda la ruta y horas especiales. */
+export const listarExcepcionesRuta = (estado, idRuta) => {
+  const id = Number(idRuta);
+  if (!id) return { modoRuta: '', horas: [] };
+  const horas = [];
+  for (const [clave, modo] of estado.porFrecuencia.entries()) {
+    const { idRuta: idFila, hora } = separarClave(clave);
+    if (idFila === id && hora) horas.push({ hora, modo });
+  }
+  horas.sort((a, b) => a.hora.localeCompare(b.hora));
+  return { modoRuta: estado.porRuta.get(id) || '', horas };
+};
+
+/**
+ * Aplica la configuración elegida para una ruta completa:
+ * - TODAS: un modo para todas las horas de la ruta.
+ * - HORAS: un modo para las horas marcadas y otro (o el general) para las demás.
+ */
+export const aplicarConfiguracionRuta = (
+  estado,
+  { idRuta, alcance = 'TODAS', modo, horas = [], modoResto = '' } = {}
+) => {
+  const id = Number(idRuta);
+  const siguiente = clonarEstado(estado);
+  if (!id) return siguiente;
+
+  siguiente.porRuta.delete(id);
+  for (const clave of [...siguiente.porFrecuencia.keys()]) {
+    if (separarClave(clave).idRuta === id) siguiente.porFrecuencia.delete(clave);
+  }
+
+  const general = siguiente.modoGeneral;
+  const modoFinal = esModoValido(modo) ? modo : MODOS_RETENCION.NORMAL;
+
+  if (alcance === 'HORAS') {
+    const resto = esModoValido(modoResto) ? modoResto : general;
+    if (resto !== general) siguiente.porRuta.set(id, resto);
+    for (const hora of new Set(horas || [])) {
+      const textoHora = String(hora || '').trim();
+      if (!textoHora) continue;
+      if (modoFinal !== resto) {
+        siguiente.porFrecuencia.set(claveFrecuencia(id, textoHora), modoFinal);
+      }
+    }
+    return siguiente;
+  }
+
+  if (modoFinal !== general) siguiente.porRuta.set(id, modoFinal);
+  return siguiente;
+};

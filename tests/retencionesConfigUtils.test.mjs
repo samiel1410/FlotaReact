@@ -20,6 +20,8 @@ import {
   parsearPorcentaje,
   parsearMonto,
   filtrarTiposCobro,
+  listarExcepcionesRuta,
+  aplicarConfiguracionRuta,
 } from '../src/utils/retencionesConfigUtils.js';
 
 const rutasBase = [
@@ -273,4 +275,60 @@ test('la lista de cobros y cuotas solo incluye tipos de cobro, no deudas', () =>
     ['COBRO:1']
   );
   assert.deepEqual(filtrarTiposCobro(undefined), []);
+});
+
+test('configura una ruta completa o solo algunas horas con su modo de retención', () => {
+  const base = construirEstadoModos({ modoGeneral: 'NORMAL', rutas: [] });
+
+  let estado = aplicarConfiguracionRuta(base, {
+    idRuta: 15,
+    alcance: 'TODAS',
+    modo: 'AGENCIA',
+  });
+  assert.equal(estado.porRuta.get(15), 'AGENCIA');
+  assert.deepEqual(construirPayloadModos(estado), {
+    modo_general: 'NORMAL',
+    items: [{ id_ruta: 15, hora: '', modo: 'AGENCIA' }],
+  });
+
+  estado = aplicarConfiguracionRuta(estado, {
+    idRuta: 15,
+    alcance: 'HORAS',
+    modo: 'SIN_RETENCION_TOTAL',
+    horas: ['20:00', '07:00'],
+    modoResto: '',
+  });
+  assert.equal(estado.porRuta.has(15), false);
+  assert.equal(estado.porFrecuencia.get('15:07:00'), 'SIN_RETENCION_TOTAL');
+  assert.equal(estado.porFrecuencia.get('15:20:00'), 'SIN_RETENCION_TOTAL');
+  assert.deepEqual(listarExcepcionesRuta(estado, 15), {
+    modoRuta: '',
+    horas: [
+      { hora: '07:00', modo: 'SIN_RETENCION_TOTAL' },
+      { hora: '20:00', modo: 'SIN_RETENCION_TOTAL' },
+    ],
+  });
+
+  estado = aplicarConfiguracionRuta(estado, {
+    idRuta: 15,
+    alcance: 'HORAS',
+    modo: 'NORMAL',
+    horas: ['20:00'],
+    modoResto: 'SIN_RETENCION_TOTAL',
+  });
+  assert.equal(estado.porRuta.get(15), 'SIN_RETENCION_TOTAL');
+  assert.equal(estado.porFrecuencia.get('15:20:00'), 'NORMAL');
+  assert.equal(estado.porFrecuencia.has('15:07:00'), false);
+  assert.deepEqual(construirPayloadModos(estado).items, [
+    { id_ruta: 15, hora: '', modo: 'SIN_RETENCION_TOTAL' },
+    { id_ruta: 15, hora: '20:00', modo: 'NORMAL' },
+  ]);
+
+  estado = aplicarConfiguracionRuta(estado, {
+    idRuta: 15,
+    alcance: 'TODAS',
+    modo: 'NORMAL',
+  });
+  assert.deepEqual(listarExcepcionesRuta(estado, 15), { modoRuta: '', horas: [] });
+  assert.equal(construirPayloadModos(estado).items.length, 0);
 });
