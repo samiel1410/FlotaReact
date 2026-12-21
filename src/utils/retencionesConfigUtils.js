@@ -398,6 +398,136 @@ export const filtrarTiposCobro = (conceptos) => (
   Array.isArray(conceptos) ? conceptos.filter((c) => c?.origen === 'COBRO') : []
 );
 
+/** Estado de un tipo de cobro en una ruta: no aplica, toda la ruta o algunas horas. */
+export const estadoConceptoEnRuta = (concepto, idRuta) => {
+  const id = Number(idRuta);
+  if (!id) return { activo: false, alcance: 'TODA', horas: [] };
+  if (concepto?.todas) return { activo: true, alcance: 'TODA', horas: [] };
+
+  const freqs = (concepto?.frecuencias || []).filter((f) => Number(f.id_ruta) === id);
+  if (freqs.length === 0) return { activo: false, alcance: 'TODA', horas: [] };
+  if (freqs.some((f) => !f.hora)) return { activo: true, alcance: 'TODA', horas: [] };
+
+  return {
+    activo: true,
+    alcance: 'HORAS',
+    horas: [...new Set(freqs.map((f) => f.hora).filter(Boolean))].sort(),
+  };
+};
+
+/** Claves de ruta/hora que representan la configuración guardada de un concepto. */
+export const seleccionOriginalConcepto = (concepto, rutas = []) => {
+  if (concepto?.todas) {
+    return new Set((rutas || [])
+      .map((r) => Number(r.id_ruta))
+      .filter(Boolean)
+      .map((idRuta) => claveRuta(idRuta)));
+  }
+  return new Set((concepto?.frecuencias || [])
+    .filter((f) => Number(f.id_ruta))
+    .map((f) => claveFrecuencia(f.id_ruta, f.hora || '')));
+};
+
+/**
+ * Reemplaza la configuración de una ruta dentro de un tipo de cobro,
+ * conservando las demás rutas y los montos fijos ya guardados.
+ */
+export const actualizarConceptoEnRuta = (
+  concepto,
+  { idRuta, activo, alcance = 'TODA', horas = [] } = {},
+  rutas = []
+) => {
+  const id = Number(idRuta);
+  const seleccion = seleccionOriginalConcepto(concepto, rutas);
+  const montosOriginales = new Map();
+  for (const f of concepto?.frecuencias || []) {
+    if (f?.monto === null || f?.monto === undefined) continue;
+    const clave = claveFrecuencia(f.id_ruta, f.hora || '');
+    montosOriginales.set(clave, Number(f.monto));
+  }
+
+  const claveDeRuta = claveRuta(id);
+  const montoRuta = montosOriginales.get(claveDeRuta);
+  const montos = new Map(montosOriginales);
+  const prefijo = `${id}:`;
+  for (const clave of [...seleccion]) {
+    if (clave.startsWith(prefijo)) seleccion.delete(clave);
+  }
+  for (const clave of [...montos.keys()]) {
+    if (clave.startsWith(prefijo)) montos.delete(clave);
+  }
+
+  if (activo && id) {
+    const ruta = (rutas || []).find((r) => Number(r.id_ruta) === id);
+    const horasRuta = (ruta?.frecuencias || []).map((f) => f.hora).filter(Boolean);
+    const asignarMonto = (claveNueva) => {
+      if (montosOriginales.has(claveNueva)) montos.set(claveNueva, montosOriginales.get(claveNueva));
+      else if (montoRuta !== undefined) montos.set(claveNueva, montoRuta);
+    };
+
+    if (alcance === 'TODA' || horasRuta.length === 0) {
+      seleccion.add(claveDeRuta);
+      asignarMonto(claveDeRuta);
+    } else {
+      const marcadas = new Set(horas || []);
+      for (const hora of horasRuta) {
+        if (!marcadas.has(hora)) continue;
+        const clave = claveFrecuencia(id, hora);
+        seleccion.add(clave);
+        asignarMonto(clave);
+      }
+    }
+  }
+
+  return { seleccion, montos };
+};
+
+export const mismoConjuntoClaves = (a, b) => (
+  a.size === b.size && [...a].every((clave) => b.has(clave))
+);
+
+export const listarTiposCobroEnRuta = (conceptos, idRuta) => {
+  const resultado = [];
+  for (const concepto of conceptos || []) {
+    if (
+      concepto?.origen !== 'COBRO'
+      || concepto.aplica_sucursal === false
+      || concepto.activo_global === false
+    ) continue;
+    const estado = estadoConceptoEnRuta(concepto, idRuta);
+    if (!estado.activo) continue;
+    resultado.push({
+      key: concepto.key,
+      nombre: concepto.nombre,
+      monto: Number(concepto.monto) || 0,
+      alcance: estado.alcance,
+      horas: estado.horas,
+    });
+  }
+  return resultado;
+};
+
+/** Construye el item de un tipo de cobro tras cambiar su configuración en una ruta. */
+export const construirItemTiposCobroRuta = (concepto, estadoRuta, rutas = []) => {
+  const { seleccion, montos } = actualizarConceptoEnRuta(concepto, estadoRuta, rutas);
+  if (seleccion.size === 0) {
+    return { ok: false, error: 'Debe aplicarse en al menos una ruta u hora.' };
+  }
+
+  const todasLasRutas = (rutas || []).length > 0
+    && seleccion.size === (rutas || []).length
+    && (rutas || []).every((r) => seleccion.has(claveRuta(r.id_ruta)));
+
+  return construirItemConcepto({
+    origen: concepto.origen,
+    idTipoCobros: concepto.id_tipo_cobros,
+    idTipoDeuda: concepto.id_tipo_deuda,
+    modo: todasLasRutas ? 'TODAS' : 'ESPECIFICA',
+    seleccion,
+    montos,
+  });
+};
+
 /** Excepciones guardadas de una ruta: modo para toda la ruta y horas especiales. */
 export const listarExcepcionesRuta = (estado, idRuta) => {
   const id = Number(idRuta);

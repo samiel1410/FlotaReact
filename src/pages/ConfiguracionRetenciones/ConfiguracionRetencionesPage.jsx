@@ -11,22 +11,22 @@ const LS_SUCURSAL = 'flota.retencionesConfig.sucursal';
 
 const TABS = [
   {
-    id: 'sucursal',
+    id: 'sucursales',
     icon: 'fas fa-building',
-    title: 'Sucursal y buseros',
-    descripcion: 'Porcentaje de agencia y buseros',
+    title: 'Sucursales',
+    descripcion: 'Porcentaje y tipos de cobro',
+  },
+  {
+    id: 'buseros',
+    icon: 'fas fa-user-tie',
+    title: 'Buseros',
+    descripcion: 'Porcentaje individual',
   },
   {
     id: 'rutas',
     icon: 'fas fa-route',
-    title: 'Rutas',
-    descripcion: 'Toda la ruta o por horas',
-  },
-  {
-    id: 'cobros',
-    icon: 'fas fa-list-ul',
-    title: 'Tipos de cobro',
-    descripcion: 'Qué se cobra y cuánto',
+    title: 'Viajes y Rutas',
+    descripcion: 'Tipos de cobro por ruta u hora',
   },
 ];
 
@@ -40,7 +40,7 @@ export const ConfiguracionRetencionesPage = () => {
   const [habilitado, setHabilitado] = useState(false);
   const [activando, setActivando] = useState(false);
 
-  const [tab, setTab] = useState('sucursal');
+  const [tab, setTab] = useState('sucursales');
   const [porcentaje, setPorcentaje] = useState('0.00');
   const [porcentajeGuardado, setPorcentajeGuardado] = useState(0);
   const [savingPct, setSavingPct] = useState(false);
@@ -176,13 +176,27 @@ export const ConfiguracionRetencionesPage = () => {
     [sucursales, idSucursal]
   );
 
+  const actualizarConceptos = (cambios) => {
+    if (!Array.isArray(cambios) || cambios.length === 0) return;
+    const mapa = new Map(cambios.map((c) => [c.key, c]));
+    setConfig((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        conceptos: (prev.conceptos || []).map((c) => (
+          mapa.has(c.key) ? { ...c, ...mapa.get(c.key) } : c
+        )),
+      };
+    });
+  };
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4">
       <div>
         <p className="text-[10px] font-black uppercase tracking-widest text-indigo-500">Configuración</p>
         <h1 className="text-xl font-black text-slate-800">Retenciones</h1>
         <p className="text-xs font-semibold text-slate-500">
-          Elige una agencia y configura su porcentaje, buseros, rutas y tipos de cobro.
+          Elige una agencia y configura su sucursal, buseros y viajes/rutas.
         </p>
       </div>
 
@@ -287,39 +301,43 @@ export const ConfiguracionRetencionesPage = () => {
             </div>
           ) : (
             <>
-              <div className={tab === 'sucursal' ? 'space-y-4' : 'hidden'}>
-                <SucursalPorcentajePanel
-                  porcentaje={porcentaje}
-                  porcentajeGuardado={porcentajeGuardado}
-                  onCambiarPorcentaje={setPorcentaje}
-                  onCancelar={() => setPorcentaje(porcentajeGuardado.toFixed(2))}
-                  onGuardar={guardarPorcentaje}
-                  dirty={pctDirty}
-                  invalido={pctInvalido}
-                  saving={savingPct}
-                  disabled={loadingConfig || !config}
-                />
+              {tab === 'sucursales' && (
+                <div className="space-y-4">
+                  <SucursalPorcentajePanel
+                    porcentaje={porcentaje}
+                    porcentajeGuardado={porcentajeGuardado}
+                    onCambiarPorcentaje={setPorcentaje}
+                    onCancelar={() => setPorcentaje(porcentajeGuardado.toFixed(2))}
+                    onGuardar={guardarPorcentaje}
+                    dirty={pctDirty}
+                    invalido={pctInvalido}
+                    saving={savingPct}
+                    disabled={loadingConfig || !config}
+                  />
+                  <CobrosCuotasPanel
+                    key={`cobros-${config.id_sucursal}`}
+                    config={config}
+                    idSucursal={config.id_sucursal}
+                    onConceptosActualizados={actualizarConceptos}
+                  />
+                </div>
+              )}
+              {tab === 'buseros' && (
                 <BuserosRetencionPanel
                   key={`buseros-${config.id_sucursal}`}
                   idSucursal={config.id_sucursal}
                   porcentajeSucursal={porcentajeGuardado}
                 />
-              </div>
-              <div className={tab === 'rutas' ? '' : 'hidden'}>
+              )}
+              {tab === 'rutas' && (
                 <RutasRetencionPanel
                   key={`rutas-${config.id_sucursal}`}
                   config={config}
                   idSucursal={config.id_sucursal}
                   habilitado={habilitado}
+                  onConceptosActualizados={actualizarConceptos}
                 />
-              </div>
-              <div className={tab === 'cobros' ? '' : 'hidden'}>
-                <CobrosCuotasPanel
-                  key={`cobros-${config.id_sucursal}`}
-                  config={config}
-                  idSucursal={config.id_sucursal}
-                />
-              </div>
+              )}
             </>
           )}
         </>

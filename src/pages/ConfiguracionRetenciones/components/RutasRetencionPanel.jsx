@@ -3,32 +3,41 @@ import { api } from '../../../config/axios';
 import toast from 'react-hot-toast';
 import {
   OPCIONES_MODO_SIMPLE,
-  aplicarConfiguracionRuta,
   cambiarModoGeneral,
-  colorModo,
   construirEstadoModos,
   construirPayloadModos,
   descripcionModo,
-  etiquetaModoCorta,
-  etiquetaModoSimple,
-  listarExcepcionesRuta,
+  filtrarTiposCobro,
+  listarTiposCobroEnRuta,
 } from '../../../utils/retencionesConfigUtils';
-import { RutaRetencionModal } from './RutaRetencionModal';
+import { RutaTiposCobroModal } from './RutaTiposCobroModal';
 
-const resumenRuta = (estado, ruta) => {
-  const { modoRuta, horas } = listarExcepcionesRuta(estado, ruta.id_ruta);
-  const personalizada = Boolean(modoRuta) || horas.length > 0;
-  return { modoRuta, horas, personalizada };
-};
-
-export const RutasRetencionPanel = ({ config, idSucursal, habilitado }) => {
+export const RutasRetencionPanel = ({
+  config,
+  idSucursal,
+  habilitado,
+  onConceptosActualizados,
+}) => {
   const [estado, setEstado] = useState(() => construirEstadoModos(config));
-  const [saving, setSaving] = useState(false);
+  const [savingGeneral, setSavingGeneral] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [editando, setEditando] = useState(null);
 
   const rutas = useMemo(() => config?.rutas || [], [config]);
   const general = estado.modoGeneral;
+
+  const tiposCobro = useMemo(() => (
+    filtrarTiposCobro(config?.conceptos)
+      .filter((c) => c.aplica_sucursal !== false && c.activo_global !== false)
+  ), [config?.conceptos]);
+
+  const tiposPorRuta = useMemo(() => {
+    const mapa = new Map();
+    for (const ruta of rutas) {
+      mapa.set(Number(ruta.id_ruta), listarTiposCobroEnRuta(config?.conceptos, ruta.id_ruta));
+    }
+    return mapa;
+  }, [config?.conceptos, rutas]);
 
   const rutasFiltradas = useMemo(() => {
     const texto = busqueda.trim().toLowerCase();
@@ -40,61 +49,40 @@ export const RutasRetencionPanel = ({ config, idSucursal, habilitado }) => {
     ));
   }, [rutas, busqueda]);
 
-  const resumenes = useMemo(() => {
-    const mapa = new Map();
-    for (const ruta of rutas) mapa.set(Number(ruta.id_ruta), resumenRuta(estado, ruta));
-    return mapa;
-  }, [estado, rutas]);
-
-  const totalPersonalizadas = useMemo(
-    () => [...resumenes.values()].filter((r) => r.personalizada).length,
-    [resumenes]
-  );
-
-  const persistir = async (siguiente, mensajeExito) => {
-    if (!habilitado || saving) return false;
-    setSaving(true);
+  const persistirGeneral = async (modo) => {
+    if (!habilitado || savingGeneral) return;
+    setSavingGeneral(true);
     try {
+      const siguiente = cambiarModoGeneral(estado, modo);
       const res = await api.post('/sucursal/retencionesFrecuencia', {
         id_sucursal: idSucursal,
         ...construirPayloadModos(siguiente),
       });
       if (res.data?.success) {
         setEstado(siguiente);
-        toast.success(mensajeExito);
-        return true;
+        toast.success('Comportamiento general actualizado');
+      } else {
+        toast.error(res.data?.mensaje || 'No se pudo guardar el cambio');
       }
-      toast.error(res.data?.mensaje || 'No se pudo guardar el cambio');
-      return false;
     } catch (error) {
-      console.error('Error guardando retención por ruta:', error);
+      console.error('Error guardando comportamiento general de retención:', error);
       toast.error(error?.response?.data?.mensaje || 'Error de comunicación al guardar');
-      return false;
     } finally {
-      setSaving(false);
+      setSavingGeneral(false);
     }
-  };
-
-  const guardarRuta = async (datos) => {
-    const siguiente = aplicarConfiguracionRuta(estado, datos);
-    const mensaje = datos.alcance === 'HORAS'
-      ? 'Retención de las horas de la ruta actualizada'
-      : 'Retención de la ruta actualizada';
-    const ok = await persistir(siguiente, mensaje);
-    if (ok) setEditando(null);
   };
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-sm font-black text-slate-800">Retención por ruta y horario</h2>
+          <h2 className="text-sm font-black text-slate-800">Rutas y tipos de cobro</h2>
           <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-            Elige una ruta para aplicar la retención en todas sus horas o solo en las horas que marques.
+            Elige una ruta para configurar qué tipos de cobro se cobran en toda la ruta o solo en algunas horas.
           </p>
         </div>
         <span className="rounded-md bg-slate-100 px-2 py-1 text-[10px] font-black text-slate-500">
-          {rutas.length} ruta(s) · {totalPersonalizadas} personalizada(s)
+          {rutas.length} ruta(s) · {tiposCobro.length} tipo(s) de cobro activo(s)
         </span>
       </div>
 
@@ -112,21 +100,18 @@ export const RutasRetencionPanel = ({ config, idSucursal, habilitado }) => {
               Comportamiento general de la agencia
             </h3>
             <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
-              Lo usan las rutas y horas que no tengan una configuración propia.
+              Define cómo se aplica el porcentaje de retención de la agencia.
             </p>
           </div>
-          {saving && (
+          {savingGeneral && (
             <span className="text-[10px] font-bold text-indigo-600">
               <i className="fas fa-circle-notch fa-spin mr-1" /> Guardando...
             </span>
           )}
           <select
             value={general}
-            disabled={!habilitado || saving}
-            onChange={(e) => persistir(
-              cambiarModoGeneral(estado, e.target.value),
-              'Comportamiento general actualizado'
-            )}
+            disabled={!habilitado || savingGeneral}
+            onChange={(e) => persistirGeneral(e.target.value)}
             className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 outline-none focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-400 sm:w-auto sm:min-w-[250px]"
           >
             {OPCIONES_MODO_SIMPLE.map((op) => (
@@ -158,17 +143,14 @@ export const RutasRetencionPanel = ({ config, idSucursal, habilitado }) => {
       ) : (
         <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
           {rutasFiltradas.map((ruta) => {
-            const info = resumenes.get(Number(ruta.id_ruta)) || { modoRuta: '', horas: [], personalizada: false };
+            const tipos = tiposPorRuta.get(Number(ruta.id_ruta)) || [];
+            const enToda = tipos.filter((t) => t.alcance === 'TODA');
+            const porHoras = tipos.filter((t) => t.alcance === 'HORAS');
             const cantidadHoras = (ruta.frecuencias || []).length;
 
             return (
-              <div
-                key={ruta.id_ruta}
-                className={`flex flex-wrap items-center gap-3 px-4 py-3 transition-all ${
-                  info.personalizada ? 'bg-indigo-50/30' : 'bg-white'
-                }`}
-              >
-                <div className="min-w-[200px] flex-1">
+              <div key={ruta.id_ruta} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-[220px] flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-xs font-black uppercase tracking-tight text-slate-800">
                       {ruta.nombre_ruta || `Ruta #${ruta.id_ruta}`}
@@ -179,43 +161,47 @@ export const RutasRetencionPanel = ({ config, idSucursal, habilitado }) => {
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-[10px] font-semibold text-slate-400">
+                  <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
                     {cantidadHoras > 0
                       ? `${cantidadHoras} horario(s): ${(ruta.frecuencias || []).map((f) => f.hora).join(' · ')}`
                       : 'Sin horarios definidos'}
                   </p>
 
-                  {info.personalizada ? (
+                  {tipos.length === 0 ? (
+                    <p className="mt-1.5 text-[10px] font-semibold text-slate-400">
+                      Sin tipos de cobro aplicables en esta ruta.
+                    </p>
+                  ) : (
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      {info.modoRuta && (
-                        <span className={`rounded border px-1.5 py-0.5 text-[9px] font-black ${colorModo(info.modoRuta)}`}>
-                          Toda la ruta: {etiquetaModoCorta(info.modoRuta)}
+                      <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] font-black text-slate-600">
+                        {tipos.length} tipo(s) de cobro
+                      </span>
+                      {enToda.length > 0 && (
+                        <span className="text-[9px] font-semibold text-slate-400">
+                          {enToda.length} en toda la ruta
                         </span>
                       )}
-                      {info.horas.map((h) => (
+                      {porHoras.map((t) => (
                         <span
-                          key={h.hora}
-                          title={etiquetaModoSimple(h.modo)}
-                          className={`rounded border px-1.5 py-0.5 text-[9px] font-black ${colorModo(h.modo)}`}
+                          key={t.key}
+                          title={t.horas.join(', ')}
+                          className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[9px] font-black text-indigo-700"
                         >
-                          {h.hora} · {etiquetaModoCorta(h.modo)}
+                          {t.nombre} · {t.horas.length <= 3 ? t.horas.join(', ') : `${t.horas.length} horas`}
                         </span>
                       ))}
                     </div>
-                  ) : (
-                    <p className="mt-1.5 text-[10px] font-semibold text-slate-400">
-                      Igual al general: <span className="font-black text-slate-600">{etiquetaModoSimple(general)}</span>
-                    </p>
                   )}
                 </div>
 
                 <button
                   type="button"
-                  disabled={!habilitado || saving}
+                  disabled={!habilitado || savingGeneral || tiposCobro.length === 0}
                   onClick={() => setEditando(ruta)}
+                  title={tiposCobro.length === 0 ? 'Activa tipos de cobro en la pestaña Sucursales.' : 'Configurar tipos de cobro de la ruta'}
                   className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-bold text-slate-700 transition-all hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <i className="fas fa-sliders-h text-[10px]" /> Configurar
+                  <i className="fas fa-sliders-h text-[10px]"/> Configurar
                 </button>
               </div>
             );
@@ -224,12 +210,13 @@ export const RutasRetencionPanel = ({ config, idSucursal, habilitado }) => {
       )}
 
       {editando && (
-        <RutaRetencionModal
+        <RutaTiposCobroModal
           ruta={editando}
-          estado={estado}
-          saving={saving}
+          rutas={rutas}
+          conceptos={tiposCobro}
+          idSucursal={idSucursal}
           onClose={() => setEditando(null)}
-          onGuardar={guardarRuta}
+          onGuardado={(cambios) => onConceptosActualizados?.(cambios)}
         />
       )}
     </div>
