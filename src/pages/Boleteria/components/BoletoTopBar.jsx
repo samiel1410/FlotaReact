@@ -16,11 +16,14 @@ export const BoletoTopBar = ({
       <div style={{ display: 'flex', gap: 5, marginBottom: 5 }}>
         <button
           onClick={onOpenCambiarBus}
+          disabled={!idViaje}
           style={{
-            flex: 1, background: '#0a365d', color: 'white', fontWeight: 'bold',
-            border: 'none', borderRadius: 4, padding: '4px 8px', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 13
+            flex: 1, background: idViaje ? '#0a365d' : '#94a3b8', color: 'white', fontWeight: 'bold',
+            border: 'none', borderRadius: 4, padding: '4px 8px', cursor: idViaje ? 'pointer' : 'not-allowed',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 13,
+            opacity: idViaje ? 1 : 0.7
           }}
+          title={!idViaje ? 'Seleccione un viaje primero' : ''}
         >
           <i className="fas fa-bus"></i> Cambiar Bus
         </button>

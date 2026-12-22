@@ -1744,6 +1744,14 @@ export const NuevoBoletoPage = () => {
     setRefreshAsientosKey(prev => prev + 1);
   };
 
+  const abrirModalCambiarBus = () => {
+    if (!formData.idViaje) {
+      toast.error('Seleccione un viaje primero');
+      return;
+    }
+    setShowCambiarBusModal(true);
+  };
+
   const handleAgenciaCambiada = (record) => {
     if (!record) return;
     const sucursalId = record.id_sucursal || record.suc_codigo_sucursal;
@@ -1826,7 +1834,7 @@ export const NuevoBoletoPage = () => {
       <div style={{ flex: 1, overflowY: 'auto', padding: '5px', paddingBottom: '70px' }}>
         {/* 1. TOP TOOLBAR & AGENCIA/TIMER */}
         <BoletoTopBar
-          onOpenCambiarBus={() => setShowCambiarBusModal(true)}
+          onOpenCambiarBus={abrirModalCambiarBus}
           onOpenCambiarAgencia={() => setShowCambiarAgenciaModal(true)}
           onOpenListadoPasajeros={() => setShowListadoPasajeros(true)}
           idViaje={formData.idViaje}
