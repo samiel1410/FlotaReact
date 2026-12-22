@@ -48,7 +48,10 @@ const buscarEnDirectorioLocal = async (identificacion) => {
 const crearEnDirectorioCentral = async (local) => {
   const tipo = tipoIdentificacionACodigo(local.tipo_identificacion_cliente || local.tipo_identificacion)
     || inferirTipoIdentificacion(local.identificacion_cliente);
-  const { email, telefono } = contactoDe(local);
+  const contacto = contactoDe(local);
+  const telefono = contacto.telefono;
+  // No propagar al directorio central correos de relleno o inválidos.
+  const email = emailValido(contacto.email) ? contacto.email : '';
 
   const { data } = await clienteApi.post('/cliente/ingresarActualizarCliente', {
     identificacion_cliente: local.identificacion_cliente,
@@ -171,7 +174,9 @@ export const guardarContactoCliente = async (cliente = {}) => {
     return { success: true, omitido: true };
   }
 
-  const email = normalizarCorreo(cliente.email || cliente.correo_cliente || cliente.email_cliente);
+  const emailCapturado = normalizarCorreo(cliente.email || cliente.correo_cliente || cliente.email_cliente);
+  // Un correo inválido/de relleno no se guarda ni se propaga como contacto.
+  const email = emailValido(emailCapturado) ? emailCapturado : '';
   const telefono = normalizarTelefono(cliente.telefono || cliente.telefono_cliente);
   if (!email && !telefono) {
     return { success: true, omitido: true };

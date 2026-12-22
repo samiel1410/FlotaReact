@@ -498,7 +498,7 @@ export const BoleteriaPage = () => {
 
   const boletosConCorreoInvalido = boletos.filter((boleto) => {
     const validacion = validarCorreo(boleto.correo_boleto, { permitirVacio: true });
-    return validacion.tieneCorreo && !validacion.valido;
+    return validacion.tieneCorreo && !validacion.valido && validacion.codigo !== 'CORREO_GENERICO';
   }).length;
   const boletosSinCorreo = boletos.filter(
     (boleto) => !String(boleto.correo_boleto || '').trim()

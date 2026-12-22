@@ -15,12 +15,68 @@ const CORREOS_PLACEHOLDER = new Set([
   'sin.correo@gmail.com',
   'sin_correo@gmail.com',
   'sincorreo@hotmail.com',
+  'sincorreo@hotmail.es',
+  'sincorreo@outlook.com',
+  'sincorreo@yahoo.com',
+  'sincorreo@live.com',
+  'sin.correo@hotmail.com',
+  'sin.correo@outlook.com',
   'correo@correo.com',
   'usuario@usuario.com',
   'ejemplo@ejemplo.com',
   'noemail@noemail.com',
-  'no-email@noemail.com'
+  'no-email@noemail.com',
+  // Placeholders observados en producción (muchos causaron rebotes en SES)
+  'sn@gmail.com',
+  'sn@hotmail.com',
+  'sn@hotmail.es',
+  'sn@outlook.com',
+  'sn@outlook.es',
+  'sn@yahoo.com',
+  'sn@yahoo.es',
+  'sn@live.com',
+  'sn@icloud.com',
+  'sn@mail.com',
+  'sn@msn.com',
+  'sncliente@gmail.com',
+  'sncliente@hotmail.com',
+  'sncliente@hotmail.es',
+  'sncliente@outlook.com',
+  'sncliente@outlook.es',
+  'sncliente@yahoo.com',
+  'sncliente@yahoo.es',
+  'sncliente@live.com',
+  'sncliente@icloud.com',
+  'sncliente@mail.com',
+  'sncliente@msn.com',
+  'sncliente@flotapelileo.com.ec',
+  'sncliente@flotapelileo.com',
+  'sncliente@pelileo.com',
+  'cliente@flotapelileo.com.ec',
+  'cliente@flotapelileo.com'
 ]);
+
+const CORREO_GENERICO_REGEX = /^cliente[a-z0-9]+@flotapelileo\.com(?:\.ec)?$/i;
+
+const DOMINIOS_CORREO_PUBLICOS = new Set([
+  'gmail.com', 'hotmail.com', 'hotmail.es', 'outlook.com', 'outlook.es',
+  'yahoo.com', 'yahoo.es', 'live.com', 'icloud.com', 'msn.com', 'mail.com', 'ymail.com'
+]);
+
+const SECUENCIAS_TECLADO_REGEX = /(?:asdf|sdf|dsf|fds|dfg|gfd|gdf|fgh|hjk|jkl|qwe|wer|ewq|zxc|xcv|bnm)/g;
+
+const esCorreoSospechoso = (correo) => {
+  const [local, dominio] = String(correo || '').toLowerCase().split('@');
+  if (!local || !dominio || !DOMINIOS_CORREO_PUBLICOS.has(dominio)) return false;
+  if (/^[a-z]{1,2}$/.test(local)) return true;
+  if (/^[a-z]{3,6}$/.test(local) && !/[aeiouy]/.test(local)) return true;
+  if (local.length >= 3 && /^(.)\1+$/.test(local)) return true;
+  const secuencias = local.match(SECUENCIAS_TECLADO_REGEX) || [];
+  if (secuencias.length >= 2) return true;
+  // Una sola secuencia de teclado con casi todo el usuario alrededor
+  // (p. ej. "safds" = "sa" + "fds").
+  return secuencias.length === 1 && local.replace(SECUENCIAS_TECLADO_REGEX, '').length <= 2;
+};
 
 const DOMINIOS_CONOCIDOS = {
   gmail: ['gmail.com'],
@@ -212,6 +268,14 @@ export const validarCorreo = (correoOriginal, { permitirVacio = false } = {}) =>
 
   if (CORREOS_PLACEHOLDER.has(resultado.correo.toLowerCase())) {
     return { ...resultado, codigo: 'CORREO_PLACEHOLDER', motivo: 'El correo registrado es un valor de relleno y no recibe mensajes' };
+  }
+
+  if (CORREO_GENERICO_REGEX.test(resultado.correo)) {
+    return { ...resultado, codigo: 'CORREO_GENERICO', motivo: 'El correo es una dirección genérica del sistema y no recibe mensajes' };
+  }
+
+  if (esCorreoSospechoso(resultado.correo)) {
+    return { ...resultado, codigo: 'CORREO_SOSPECHOSO', motivo: 'El correo parece un dato de prueba o mal escrito; ingrese un correo real' };
   }
 
   const correccionDominio = sugerirDominio(dominio);

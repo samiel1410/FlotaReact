@@ -263,7 +263,10 @@ const ClienteForm = ({ initialData, onSubmit, onCancel }) => {
               validate: (valor) => {
                 if (!valor) return true;
                 const validacion = validarCorreo(valor);
-                return validacion.valido ? true : describirCorreo(validacion);
+                // El correo genérico del sistema es un dato intencional para
+                // facturación (no recibe correo), no un error del formulario.
+                if (validacion.valido || validacion.codigo === 'CORREO_GENERICO') return true;
+                return describirCorreo(validacion);
               }
             })}
             className={inputClass}

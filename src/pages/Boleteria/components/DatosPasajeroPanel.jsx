@@ -236,7 +236,7 @@ export const DatosPasajeroPanel = ({
               </label>
             )}
           </div>
-          {validacionCorreo.tieneCorreo && !validacionCorreo.valido && (
+          {!usarCorreoGenerico && validacionCorreo.tieneCorreo && !validacionCorreo.valido && (
             <span
               title={describirCorreo(validacionCorreo)}
               style={{ color: '#c0392b', fontSize: 10, fontWeight: 'bold', cursor: 'help', whiteSpace: 'nowrap' }}

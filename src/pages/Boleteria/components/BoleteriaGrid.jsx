@@ -120,6 +120,10 @@ export const BoleteriaGrid = ({ data, loading, page, limit, total, onPageChange,
                       <div style={{fontSize: '10px', color: '#16a085', marginTop: '2px'}} title={correo.correo}>
                         <i className="fas fa-envelope" style={{marginRight: '3px'}}></i>{correo.correo}
                       </div>
+                    ) : correo.codigo === 'CORREO_GENERICO' ? (
+                      <div style={{fontSize: '10px', color: '#b45309', marginTop: '2px'}} title="Correo genérico del sistema: se usa para facturación, no recibe mensajes">
+                        <i className="fas fa-envelope" style={{marginRight: '3px'}}></i>{correo.correo}
+                      </div>
                     ) : (
                       <div
                         style={{fontSize: '10px', color: '#c0392b', fontWeight: 'bold', marginTop: '2px', cursor: 'help'}}

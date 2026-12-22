@@ -159,7 +159,9 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
       return;
     }
     if (!nombres) { console.log('[NuevoClienteModal] ⛔ Validación: falta nombre'); toast.error('Ingrese los nombres'); return; }
-    if (correo) {
+    // El correo genérico es intencional (no recibe mensajes); solo se valida
+    // que los correos reales tengan un formato/dominio confiable.
+    if (correo && !usarCorreoGenerico) {
       const validacionCorreo = validarCorreo(correo);
       if (!validacionCorreo.valido) {
         toast.error(describirCorreo(validacionCorreo));
@@ -356,7 +358,7 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
               </label>
             </div>
           )}
-          {correo && !validarCorreo(correo).valido && (
+          {correo && !usarCorreoGenerico && !validarCorreo(correo).valido && (
             <div style={{ fontSize: 11, color: '#c0392b', paddingLeft: 128 }}>
               <i className="fas fa-exclamation-triangle" style={{ marginRight: 4 }}></i>
               {describirCorreo(validarCorreo(correo))}
