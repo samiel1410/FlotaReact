@@ -3,7 +3,8 @@ import { api, clienteApi } from '../../config/axios';
 import Swal from 'sweetalert2';
 import { useAuth } from '../../hooks/useAuth';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
-import { guardarContactoCliente } from '../../services/clienteDirectorio.service';
+import { guardarContactoCliente, normalizarTelefono } from '../../services/clienteDirectorio.service';
+import { normalizarCorreo, validarCorreo } from '../../utils/emailValidation';
 
 export const FacturacionBoletoSriPage = () => {
   const { user } = useAuth();
@@ -118,13 +119,14 @@ export const FacturacionBoletoSriPage = () => {
       });
       if (res.data?.success && res.data?.total > 0) {
         const c = res.data.data[0];
+        const correoGuardado = normalizarCorreo(c.email_cliente);
         setCliente(prev => ({
           ...prev,
           id_cliente: c.id_cliente || '',
           identificacion: c.identificacion_cliente || '',
           nombres: c.nombre_cliente || '',
-          correo: c.email_cliente || '',
-          celular: c.telefono_cliente || '',
+          correo: validarCorreo(correoGuardado, { permitirVacio: true }).valido ? correoGuardado : '',
+          celular: normalizarTelefono(c.telefono_cliente),
           direccion: c.direccion_cliente || '',
           tipo_identificacion: ident.length === 13 ? '04' : ident.length === 10 ? '05' : '06'
         }));

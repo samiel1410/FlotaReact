@@ -92,10 +92,13 @@ const ClienteForm = ({ initialData, onSubmit, onCancel }) => {
             if (centralActual) break;
           }
 
-          // Nunca borrar un contacto que ya existía en el directorio central.
-          const correo = normalizarCorreo(data.email_cliente)
-            || normalizarCorreo(centralActual?.email_cliente);
-          const telefono = payload.telefono_cliente
+          // Nunca borrar un contacto que ya existía en el directorio central:
+          // un teléfono de relleno o un correo inválido no pisan el dato real.
+          const correoFormulario = normalizarCorreo(data.email_cliente);
+          const correoCentral = normalizarCorreo(centralActual?.email_cliente);
+          const correo = (validarCorreo(correoFormulario, { permitirVacio: true }).valido ? correoFormulario : '')
+            || (validarCorreo(correoCentral, { permitirVacio: true }).valido ? correoCentral : '');
+          const telefono = normalizarTelefono(payload.telefono_cliente)
             || normalizarTelefono(centralActual?.telefono_cliente);
 
           await clienteApi.post('/cliente/ingresarActualizarCliente', {

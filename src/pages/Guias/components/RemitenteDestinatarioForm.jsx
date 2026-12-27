@@ -178,13 +178,33 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
     setLoading(true);
     const emailNuevo = normalizarCorreo(newCliente.correo_cliente);
     const telefonoNuevo = normalizarTelefono(newCliente.telefono_cliente).slice(0, 10);
+
+    // Si el cliente ya existe en el directorio (p. ej. compró boletos antes),
+    // se conserva su teléfono/correo: crear el remitente o destinatario de una
+    // guía sin escribir el contacto no puede borrar lo que ya estaba guardado.
+    let existente = null;
+    try {
+      const busqueda = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
+        params: { identificacion_busqueda: newCliente.identificacion_cliente }
+      });
+      existente = busqueda?.data?.data?.[0] || null;
+    } catch (errorBusqueda) {
+      console.warn('No se pudo consultar el cliente antes de crearlo:', errorBusqueda?.message);
+    }
+    const correoExistente = normalizarCorreo(existente?.email_cliente);
+    const emailFinal = emailNuevo
+      || (validarCorreo(correoExistente, { permitirVacio: true }).valido ? correoExistente : '');
+    const telefonoFinal = telefonoNuevo || normalizarTelefono(existente?.telefono_cliente).slice(0, 10);
+    const nombreFinal = newCliente.nombre_cliente || existente?.nombre_cliente || '';
+    const direccionFinal = newCliente.direccion_cliente || existente?.direccion_cliente || '';
+
     const clienteData = {
       id_cliente: null,
       cedula: newCliente.identificacion_cliente,
-      nombres: newCliente.nombre_cliente,
-      direccion: newCliente.direccion_cliente,
-      telefono: telefonoNuevo,
-      email: emailNuevo,
+      nombres: nombreFinal,
+      direccion: direccionFinal,
+      telefono: telefonoFinal,
+      email: emailFinal,
       telefono2: newCliente.telefono2,
       tipo_identificacion: inferirTipoIdentificacion(
         newCliente.identificacion_cliente,
@@ -197,17 +217,18 @@ export const RemitenteDestinatarioForm = ({ tipo, cliente, onChange, onConvenioF
       const respuesta = await clienteApi.post('/cliente/ingresarActualizarCliente', {
         identificacion_cliente: newCliente.identificacion_cliente,
         tipo_identificacion_cliente: newCliente.tipo_identificacion_cliente,
-        nombre_cliente: newCliente.nombre_cliente,
-        direccion_cliente: newCliente.direccion_cliente,
-        correo_cliente: emailNuevo,
-        telefono_cliente: telefonoNuevo
+        nombre_cliente: nombreFinal,
+        direccion_cliente: direccionFinal,
+        correo_cliente: emailFinal,
+        telefono_cliente: telefonoFinal
       });
       const creado = respuesta?.data?.data?.[0];
+      const correoGuardado = normalizarCorreo(creado?.email_cliente ?? emailFinal);
       onChange({
         ...clienteData,
         id_cliente: creado?.id_cliente ?? null,
-        email: normalizarCorreo(creado?.email_cliente ?? emailNuevo),
-        telefono: normalizarTelefono(creado?.telefono_cliente ?? telefonoNuevo)
+        email: validarCorreo(correoGuardado, { permitirVacio: true }).valido ? correoGuardado : '',
+        telefono: normalizarTelefono(creado?.telefono_cliente ?? telefonoFinal)
       });
       setShowCreateForm(false);
       if (respuesta?.data?.success === false) {

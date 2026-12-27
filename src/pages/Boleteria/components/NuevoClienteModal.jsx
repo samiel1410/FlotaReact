@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { clienteApi } from '../../../config/axios';
-import { guardarContactoCliente } from '../../../services/clienteDirectorio.service';
-import { validarCorreo, describirCorreo } from '../../../utils/emailValidation';
+import { guardarContactoCliente, normalizarTelefono } from '../../../services/clienteDirectorio.service';
+import { validarCorreo, describirCorreo, normalizarCorreo } from '../../../utils/emailValidation';
 import {
   esCorreoGenerico,
   generarCorreoGenerico,
@@ -66,8 +66,11 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
       setIdentificacion(id);
       setNombres(clienteInicial.nombre_cliente || clienteInicial.nombres || '');
       setDireccion(clienteInicial.direccion_cliente || clienteInicial.direccion || '');
-      setCelular(clienteInicial.telefono_cliente || clienteInicial.celular || '');
-      const correoInicial = clienteInicial.email_cliente || clienteInicial.correo || '';
+      setCelular(normalizarTelefono(clienteInicial.telefono_cliente || clienteInicial.celular || ''));
+      const correoGuardado = normalizarCorreo(clienteInicial.email_cliente || clienteInicial.correo || '');
+      const correoInicial = validarCorreo(correoGuardado, { permitirVacio: true }).valido
+        ? correoGuardado
+        : '';
       const correoAuto = !correoInicial && configCorreoGenerico.habilitado ? correoGenericoPara(id) : '';
       setCorreo(correoInicial || correoAuto);
       setFechaNacimiento(clienteInicial.fecha_nacimiento || clienteInicial.fechaNacimiento || '');
@@ -175,14 +178,42 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
       // El directorio de clientes guarda el código SRI (05 cédula, 04 RUC,
       // 06 pasaporte, 08 exterior) y así lo devuelve en las búsquedas.
       const tipoIdentificacionCodigo = tipoIdentificacionACodigo(tipoIdentificacion) || tipoIdentificacion;
+      const telefonoCapturado = normalizarTelefono(celular);
+      const correoCapturado = normalizarCorreo(correo);
+      // El correo genérico del sistema no es un correo real del cliente.
+      const correoParaGuardar = correoCapturado && !esCorreoGenerico(correoCapturado, configCorreoGenerico)
+        ? correoCapturado
+        : '';
+
+      // Se completa con lo que el cliente ya tiene en el directorio: guardar
+      // al mismo cliente sin escribir el contacto (o con un relleno) no puede
+      // borrar el teléfono/correo que ya estaba registrado.
+      let existente = null;
+      try {
+        const busqueda = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
+          params: { identificacion_busqueda: identificacion }
+        });
+        existente = busqueda?.data?.data?.[0] || null;
+      } catch (errorBusqueda) {
+        console.warn('[NuevoClienteModal] No se pudo consultar el cliente antes de guardar:', errorBusqueda?.message);
+      }
+      const correoExistenteRaw = normalizarCorreo(existente?.email_cliente);
+      const correoExistente = validarCorreo(correoExistenteRaw, { permitirVacio: true }).valido
+        ? correoExistenteRaw
+        : '';
+      const telefonoFinal = telefonoCapturado || normalizarTelefono(existente?.telefono_cliente);
+      const correoFinal = correoParaGuardar || correoExistente;
+      const nombreFinal = nombres || existente?.nombre_cliente || '';
+      const direccionFinal = direccion || existente?.direccion_cliente || '';
+
       const body = {
         tipo_identificacion_cliente: tipoIdentificacionCodigo,
         identificacion_cliente: identificacion,
-        nombre_cliente: nombres,
-        direccion_cliente: direccion,
-        telefono_cliente: celular,
-        email_cliente: correo,
-        fecha_nacimiento: fechaNacimiento,
+        nombre_cliente: nombreFinal,
+        direccion_cliente: direccionFinal,
+        telefono_cliente: telefonoFinal,
+        email_cliente: correoFinal,
+        fecha_nacimiento: fechaNacimiento || existente?.fecha_nacimiento || null,
       };
       // Si es edición, incluir el id_cliente para que el backend actualice
       if (esEdicion) {
@@ -196,10 +227,10 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
         void guardarContactoCliente({
           identificacion,
           tipo_identificacion: tipoIdentificacionCodigo,
-          nombre: nombres,
-          direccion,
-          telefono: celular,
-          email: correo,
+          nombre: nombreFinal,
+          direccion: direccionFinal,
+          telefono: telefonoFinal,
+          email: correoFinal,
         });
         // tipo 3 = cliente ya existía, buscar su ID
         if (data.tipo === 3) {
@@ -209,14 +240,15 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
           const searchData = searchRes.data;
           if (searchData.success && searchData.total > 0) {
             const existing = searchData.data[0];
+            const correoExisting = normalizarCorreo(existing.email_cliente);
             const nuevoCliente = {
               id_cliente: existing.id_cliente,
               identificacion_cliente: identificacion,
               tipo_identificacion_cliente: existing.tipo_identificacion_cliente || tipoIdentificacionCodigo,
               nombre_cliente: existing.nombre_cliente,
               direccion_cliente: existing.direccion_cliente,
-              telefono_cliente: existing.telefono_cliente,
-              email_cliente: existing.email_cliente,
+              telefono_cliente: normalizarTelefono(existing.telefono_cliente),
+              email_cliente: validarCorreo(correoExisting, { permitirVacio: true }).valido ? correoExisting : '',
               fecha_nacimiento: existing.fecha_nacimiento,
             };
             onClienteCreado(nuevoCliente, esEdicion);
@@ -226,14 +258,15 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
           }
         }
         const clienteData = Array.isArray(data.data) ? data.data[0] : data.data || {};
+        const correoRespuesta = normalizarCorreo(clienteData?.email_cliente ?? correoFinal);
         const nuevoCliente = {
           id_cliente: clienteData?.id_cliente || data.id_cliente,
           identificacion_cliente: identificacion,
           tipo_identificacion_cliente: clienteData?.tipo_identificacion_cliente || tipoIdentificacionCodigo,
-          nombre_cliente: nombres,
-          direccion_cliente: direccion,
-          telefono_cliente: celular,
-          email_cliente: correo,
+          nombre_cliente: clienteData?.nombre_cliente || nombreFinal,
+          direccion_cliente: clienteData?.direccion_cliente || direccionFinal,
+          telefono_cliente: normalizarTelefono(clienteData?.telefono_cliente ?? telefonoFinal),
+          email_cliente: validarCorreo(correoRespuesta, { permitirVacio: true }).valido ? correoRespuesta : '',
           fecha_nacimiento: fechaNacimiento,
         };
         onClienteCreado(nuevoCliente, esEdicion);

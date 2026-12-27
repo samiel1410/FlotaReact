@@ -32,8 +32,8 @@ import { cajaBoleteriaService } from '../../services/cajaBoleteria.service';
 import { COLORES_ASIENTOS_DEFAULT, normalizarColoresAsientos } from '../../config/coloresAsientos';
 import { api, clienteApi } from '../../config/axios';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
-import { guardarContactoCliente } from '../../services/clienteDirectorio.service';
-import { validarCorreo } from '../../utils/emailValidation';
+import { guardarContactoCliente, normalizarTelefono } from '../../services/clienteDirectorio.service';
+import { normalizarCorreo, validarCorreo } from '../../utils/emailValidation';
 import {
   esCorreoGenerico,
   generarCorreoGenerico,
@@ -487,7 +487,12 @@ export const NuevoBoletoPage = () => {
         const tarifaVal = tarifaDesdeEdad(edad);
 
         identificacionRegistradaRef.current = String(c.identificacion_cliente || '').trim();
-        const correoCliente = c.email_cliente || '';
+        // Un correo inválido/de relleno o un teléfono de relleno (0, 0999999999…)
+        // no se cargan como si fueran el contacto real del cliente.
+        const correoClienteRaw = normalizarCorreo(c.email_cliente);
+        const correoCliente = validarCorreo(correoClienteRaw, { permitirVacio: true }).valido
+          ? correoClienteRaw
+          : '';
         const correoAuto = !correoCliente && correoGenericoCfg.habilitado
           ? generarCorreoPara(c.identificacion_cliente || documento)
           : '';
@@ -498,7 +503,7 @@ export const NuevoBoletoPage = () => {
           identificacion: c.identificacion_cliente,
           tipoIdentificacion: c.tipo_identificacion_cliente || '',
           nombres: c.nombre_cliente,
-          celular: c.telefono_cliente || '',
+          celular: normalizarTelefono(c.telefono_cliente),
           direccion: c.direccion_cliente || '',
           correo: correoCliente || correoAuto,
           fechaNacimiento: fechaNac,
@@ -1711,18 +1716,19 @@ export const NuevoBoletoPage = () => {
     const fechaNac = nuevoCliente.fecha_nacimiento ? new Date(nuevoCliente.fecha_nacimiento).toISOString().split('T')[0] : '';
     const edad = calcularEdad(fechaNac);
     const tarifaVal = tarifaDesdeEdad(edad);
-    const correoCliente = nuevoCliente.email_cliente || '';
+    const correoCliente = normalizarCorreo(nuevoCliente.email_cliente);
+    const correoEsGenerico = esCorreoGenerico(correoCliente, correoGenericoCfg);
     const correoAuto = !correoCliente && correoGenericoCfg.habilitado
       ? generarCorreoPara(nuevoCliente.identificacion_cliente)
       : '';
-    setUsarCorreoGenerico(!correoCliente && Boolean(correoAuto));
+    setUsarCorreoGenerico(correoEsGenerico || (!correoCliente && Boolean(correoAuto)));
     setFormData(prev => ({
       ...prev,
       idCliente: nuevoCliente.id_cliente,
       identificacion: nuevoCliente.identificacion_cliente,
       tipoIdentificacion: nuevoCliente.tipo_identificacion_cliente || '',
       nombres: nuevoCliente.nombre_cliente,
-      celular: nuevoCliente.telefono_cliente,
+      celular: normalizarTelefono(nuevoCliente.telefono_cliente),
       direccion: nuevoCliente.direccion_cliente,
       correo: correoCliente || correoAuto,
       fechaNacimiento: fechaNac,

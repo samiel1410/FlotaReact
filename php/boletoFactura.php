@@ -22,7 +22,7 @@ date_default_timezone_set('America/Guayaquil');
 require_once("boleto_datos.php");
 
 // Cambiar la versión invalida los PDFs cacheados cuando cambia el diseño.
-define('BOLETO_TERMICO_LAYOUT_VERSION', 'ticket-v2');
+define('BOLETO_TERMICO_LAYOUT_VERSION', 'ticket-v3');
 
 try {
     $t0 = microtime(true);
@@ -241,10 +241,12 @@ try {
     $pdf->SetFont('helvetica', 'B', $fB);
     $pdf->MultiCell($wR, $lh, strtoupper($viajeMostrar), 0, 'L', false, 1);
 
+    // Número de bus grande, con el mismo tamaño de letra que el TOTAL.
     $fBus = round($fB * 1.2, 1);
+    $pdf->SetFont('helvetica', 'B', $fO);
+    $pdf->Cell($w, $lh * 1.5, 'Bus ' . $busMostrar, 0, 1, 'L');
     $pdf->SetFont('helvetica', 'B', $fBus);
-    $pdf->Cell($w * 0.4, $lh * 1.2, 'Bus ' . $busMostrar, 0, 0, 'L');
-    $pdf->MultiCell($w * 0.6, $lh * 1.2, 'Sale Origen ' . $fechaSalida . ' ' . $horaSalida, 0, 'L', false, 1);
+    $pdf->Cell($w, $lh * 1.2, 'Sale Origen ' . $fechaSalida . ' ' . $horaSalida, 0, 1, 'L');
 
     // Info piso/andén
     $pdf->SetFont('helvetica', 'B', round($fB * 1.1, 1));
@@ -316,6 +318,10 @@ try {
     if (!empty($numero_boleto)) {
         $pdf->Cell($w, $lh, 'Factura ' . $numero_boleto, 0, 1, 'L');
     }
+    // Credenciales para descargar la factura (mismo criterio que la impresión de guías).
+    $identificacionFactura = limpiarTextoPdf($boleto['identificacion_boleto'] ?? '');
+    $pdf->Cell($w, $lh, 'USUARIO: ' . $identificacionFactura, 0, 1, 'L');
+    $pdf->Cell($w, $lh, 'CONTRASEÑA: ' . $identificacionFactura, 0, 1, 'L');
     if (!empty($boleto['clave_acceso_boletos'])) {
         $pdf->SetFont('helvetica', '', round($fB * 0.75, 1));
         $pdf->MultiCell($w, $lh * 0.9, 'Aut. SRI ' . $boleto['clave_acceso_boletos'], 0, 'L', false, 1);

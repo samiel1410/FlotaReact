@@ -1,6 +1,7 @@
 import { api, clienteApi } from '../config/axios';
 import { normalizarCorreo, validarCorreo } from '../utils/emailValidation';
 import { inferirTipoIdentificacion, tipoIdentificacionACodigo } from '../utils/identificacionUtils';
+import { normalizarTelefono } from '../utils/telefonoUtils';
 
 /**
  * El catálogo que usan las guías vive en el microservicio `clientesfp`
@@ -11,13 +12,7 @@ import { inferirTipoIdentificacion, tipoIdentificacionACodigo } from '../utils/i
  * a la central para que la próxima búsqueda ya lo encuentre completo.
  */
 
-const TOKENS_VACIOS = new Set(['', 'null', 'undefined', 'nan', 'none', 'ninguno', 'n/a', 'na']);
-
-export const normalizarTelefono = (valor) => {
-  const texto = valor === null || valor === undefined ? '' : String(valor).trim();
-  if (TOKENS_VACIOS.has(texto.toLowerCase())) return '';
-  return texto.replace(/\D/g, '');
-};
+export { normalizarTelefono };
 
 const filasDe = (data) => (Array.isArray(data) ? data : data ? [data] : [])
   .filter((fila) => fila && typeof fila === 'object');
@@ -192,6 +187,11 @@ export const guardarContactoCliente = async (cliente = {}) => {
     console.warn('[clientes] No se pudo consultar el cliente antes de guardar el contacto:', error?.message);
   }
 
+  const emailCentral = emailValido(normalizarCorreo(central?.email_cliente))
+    ? normalizarCorreo(central?.email_cliente)
+    : '';
+  const telefonoCentral = normalizarTelefono(central?.telefono_cliente);
+
   const registro = {
     id_cliente: central?.id_cliente ?? null,
     identificacion_cliente: identificacion,
@@ -201,16 +201,16 @@ export const guardarContactoCliente = async (cliente = {}) => {
     nombre_cliente: nombre || central?.nombre_cliente || '',
     direccion_cliente: String(cliente.direccion || cliente.direccion_cliente || '').trim()
       || central?.direccion_cliente || '',
-    correo_cliente: email || normalizarCorreo(central?.email_cliente),
-    telefono_cliente: telefono || normalizarTelefono(central?.telefono_cliente),
+    correo_cliente: email || emailCentral,
+    telefono_cliente: telefono || telefonoCentral,
     fecha_nacimiento: central?.fecha_nacimiento || null,
   };
 
   const resultado = { success: true, central: true, local: true };
 
   const centralCambia = !central
-    || registro.correo_cliente !== normalizarCorreo(central.email_cliente)
-    || registro.telefono_cliente !== normalizarTelefono(central.telefono_cliente)
+    || registro.correo_cliente !== emailCentral
+    || registro.telefono_cliente !== telefonoCentral
     || (!String(central.nombre_cliente || '').trim() && Boolean(registro.nombre_cliente))
     || (!String(central.direccion_cliente || '').trim() && Boolean(registro.direccion_cliente));
 
