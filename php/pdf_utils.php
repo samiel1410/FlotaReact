@@ -231,7 +231,7 @@ function procesarImagenParaTcpdf($imageData, $cacheHint = '')
         if ($rawBinary === null || $rawBinary === false) {
             $remoteUrls = [];
             
-            $backendUrl = $_SESSION['backend_url'] ?? $_COOKIE['backend_url'] ?? getenv('BACKEND_URL') ?? null;
+            $backendUrl = getenv('BACKEND_URL') ?: null;
             if ($backendUrl) {
                 $remoteUrls[] = rtrim($backendUrl, '/') . '/' . $cleanPath;
             }
@@ -258,9 +258,9 @@ function procesarImagenParaTcpdf($imageData, $cacheHint = '')
                     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                     curl_setopt($ch, CURLOPT_TIMEOUT, 3);
                     curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
-                    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-                    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-                    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+                    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+                    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
                     $resData = curl_exec($ch);
                     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                     curl_close($ch);
@@ -270,8 +270,8 @@ function procesarImagenParaTcpdf($imageData, $cacheHint = '')
                     }
                 } else {
                     $ctx = stream_context_create([
-                        "ssl" => ["verify_peer" => false, "verify_peer_name" => false],
-                        "http" => ["timeout" => 2, "follow_location" => 1]
+                        "ssl" => ["verify_peer" => true, "verify_peer_name" => true],
+                        "http" => ["timeout" => 2, "follow_location" => 0]
                     ]);
                     $resData = @file_get_contents($url, false, $ctx);
                     if (!empty($resData)) {

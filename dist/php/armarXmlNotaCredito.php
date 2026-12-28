@@ -161,7 +161,6 @@ class metodoXmlNotaCredito
             $respuesta['success'] = true;
             $respuesta['comprobante'] = $comprobante;
             $respuesta['clave_acceso'] = $claveAccesoNC;
-            $respuesta['p12_password'] = $datosEmpresa[0]['password_p12'];
 
             return ($respuesta);
         } catch (Exception $e) {
@@ -175,24 +174,32 @@ class metodoXmlNotaCredito
     public function seleccionarDatosNC($id_boleto)
     {
         $conn = conexion();
-        $query = "SELECT id_boleto, identificacion_boleto, tipo_identificacion_boleto, nombres_boleto, subtotal_boleto, iva_boleto, total_boleto, numero_boleto, punto_emision_boleto, sucursal_emision_boleto, fecha_boleto, clave_acceso_boletos, clave_acceso_nota_credito, numero_nota_credito FROM boletos WHERE id_boleto = $id_boleto";
-        $result = mysqli_query($conn, $query) or die(mysqli_error($conn));
+        $query = "SELECT id_boleto, identificacion_boleto, tipo_identificacion_boleto, nombres_boleto, subtotal_boleto, iva_boleto, total_boleto, numero_boleto, punto_emision_boleto, sucursal_emision_boleto, fecha_boleto, clave_acceso_boletos, clave_acceso_nota_credito, numero_nota_credito FROM boletos WHERE id_boleto = ?";
+        $id_boleto = (int)$id_boleto;
+        $stmt = $conn->prepare($query);
+        if (!$stmt) { throw new Exception('Error interno al preparar la consulta'); }
+        $stmt->bind_param('i', $id_boleto);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $stmt->close();
         $data = array();
-        while ($vals = mysqli_fetch_array($result)) {
-            $data[] = $vals;
-        }
+        while ($vals = $result->fetch_assoc()) { $data[] = $vals; }
         return ($data);
     }
 
     public function seleccionarDetallesBoleto($id_boleto)
     {
         $conn = conexion();
-        $query = "SELECT id_boleto_detalle, id_fkboleto_boleto_detalle, asiento_boleto_detalle, nombre_cliente_boleto_detalle, identificacion_boleto_detalle, total_boleto_detalle, descuento_boleto_detalle, precio_boleto_detalle FROM boleto_detalle WHERE id_fkboleto_boleto_detalle = $id_boleto";
-        $result = mysqli_query($conn, $query) or die(mysqli_error($conn));
+        $query = "SELECT id_boleto_detalle, id_fkboleto_boleto_detalle, asiento_boleto_detalle, nombre_cliente_boleto_detalle, identificacion_boleto_detalle, total_boleto_detalle, descuento_boleto_detalle, precio_boleto_detalle FROM boleto_detalle WHERE id_fkboleto_boleto_detalle = ?";
+        $id_boleto = (int)$id_boleto;
+        $stmt = $conn->prepare($query);
+        if (!$stmt) { throw new Exception('Error interno al preparar la consulta'); }
+        $stmt->bind_param('i', $id_boleto);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $stmt->close();
         $data = array();
-        while ($vals = mysqli_fetch_array($result)) {
-            $data[] = $vals;
-        }
+        while ($vals = $result->fetch_assoc()) { $data[] = $vals; }
         return ($data);
     }
 
@@ -208,7 +215,8 @@ class metodoXmlNotaCredito
             COALESCE(obligado_contabilidad, 'SI') as obligado_contabilidad,
             contribuyente_especial
             FROM empresa";
-        $result = mysqli_query($conn, $query) or die(mysqli_error($conn));
+        $result = mysqli_query($conn, $query);
+        if (!$result) { throw new Exception("Error interno al consultar la empresa"); }
         $data = array();
         while ($vals = mysqli_fetch_array($result)) {
             $data[] = $vals;

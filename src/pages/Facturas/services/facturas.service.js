@@ -1,4 +1,5 @@
 import { api } from '../../../config/axios';
+import { firmarEnviarPhp } from '../../../utils/xmlUtils';
 
 export const FacturasService = {
   listar: async (params = {}) => {
@@ -83,10 +84,9 @@ export const FacturasService = {
 
   reenviarSri: async (id_factura) => {
     const baseUrl = import.meta.env.VITE_URL_BASE || window.location.origin;
-    const { CONFIG } = await import('../../../config/env');
 
     // 1. Obtener XML de la factura (negocioXmlFacturaData.php actualiza la fecha de emisión a HOY y recalcula la clave de acceso)
-    const resPhp = await fetch(`${baseUrl}/php/negocioXmlFacturaData.php?id_factura=${id_factura}`);
+    const resPhp = await fetch(`${baseUrl}/php/negocioXmlFacturaData.php?id_factura=${id_factura}`, { credentials: 'include' });
     const dataPhp = await resPhp.json();
 
     if (!dataPhp.success || !dataPhp.xml) {
@@ -104,18 +104,8 @@ export const FacturasService = {
       console.warn('[Factura Reenviar] No se pudo obtener la configuración:', e);
     }
 
-    // 2. Enviar a la API de firma y SRI
-    const responseFirma = await fetch(`${CONFIG.API_FIRMA}/firmar-enviar`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        xml: dataPhp.xml,
-        ruc: rucEmpresa,
-        clave: dataPhp.p12_password || ''
-      })
-    });
-
-    const resultFirma = await responseFirma.json();
+    // 2. Firmar y enviar al SRI mediante el PHP del tenant (sin exponer la clave .p12)
+    const resultFirma = await firmarEnviarPhp(dataPhp.xml, rucEmpresa);
 
     // Extraer todos los mensajes posibles
     const msgsList = [];

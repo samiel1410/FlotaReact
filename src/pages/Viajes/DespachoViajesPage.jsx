@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import ViajesService from '../../services/viajes.service';
 import { api } from '../../config/axios';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { firmarEnviarPhp } from '../../utils/xmlUtils';
 import { useAuth } from '../../context/AuthContext';
 
 import DespachoFilterBar from './components/despacho/DespachoFilterBar';
@@ -629,24 +630,20 @@ export const DespachoViajesPage = () => {
       try {
         await api.post('/boleto/actualizarClaveAcceso', { id_boleto });
 
-        const xmlRes = await fetch(buildPdfUrl(`${baseUrl}/php/negocioXmlBoleto.php?id_boleto=${id_boleto}`));
+        const xmlRes = await fetch(buildPdfUrl(`${baseUrl}/php/negocioXmlBoleto.php?id_boleto=${id_boleto}`), { credentials: 'include' });
         const xmlData = await xmlRes.json();
 
         if (xmlData.success && xmlData.xml) {
           try {
-            const firmaRes = await api.post('/firma/firmar-enviar', {
-              xml: xmlData.xml,
-              ruc: '',
-              clave: xmlData.p12_password || '',
-            });
-            const estado = (firmaRes.data?.estado || 'RECIBIDA').toUpperCase();
+            const firmaData = await firmarEnviarPhp(xmlData.xml, xmlData.ruc || '');
+            const estado = (firmaData?.estado || 'RECIBIDA').toUpperCase();
             const msgsList = [];
-            if (Array.isArray(firmaRes.data?.detalles?.mensajes))
-              msgsList.push(...firmaRes.data.detalles.mensajes);
-            if (Array.isArray(firmaRes.data?.infoRecepcion?.mensajes))
-              msgsList.push(...firmaRes.data.infoRecepcion.mensajes);
-            if (firmaRes.data?.autorizacion?.mensaje) {
-              const aMsg = firmaRes.data.autorizacion.mensaje;
+            if (Array.isArray(firmaData?.detalles?.mensajes))
+              msgsList.push(...firmaData.detalles.mensajes);
+            if (Array.isArray(firmaData?.infoRecepcion?.mensajes))
+              msgsList.push(...firmaData.infoRecepcion.mensajes);
+            if (firmaData?.autorizacion?.mensaje) {
+              const aMsg = firmaData.autorizacion.mensaje;
               if (typeof aMsg === 'string') msgsList.push(aMsg);
               else if (Array.isArray(aMsg)) {
                 aMsg.forEach((m) =>
@@ -660,8 +657,8 @@ export const DespachoViajesPage = () => {
             }
             const mensaje =
               msgsList.filter(Boolean).join(' | ') ||
-              firmaRes.data?.message ||
-              firmaRes.data?.mensaje ||
+              firmaData?.message ||
+              firmaData?.mensaje ||
               'Procesado';
 
             if (estado === 'AUTORIZADO' || estado === 'RECIBIDA') {

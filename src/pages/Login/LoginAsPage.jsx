@@ -52,11 +52,7 @@ export const LoginAsPage = () => {
           token: data.token,
           user: data.user,
           refresh_token: data.refresh_token,
-          backend_url: data.backend_url,
-          db_name: data.db_name,
-          db_host: data.db_host,
-          db_user: data.db_user,
-          db_pass: data.db_pass
+          backend_url: data.backend_url
         });
 
         // ─── Redirigir al dashboard (SPA, sin recarga completa) ──────────

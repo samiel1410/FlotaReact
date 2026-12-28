@@ -34,8 +34,7 @@ try {
         'success' => true,
         'xml' => $var['comprobante'],
         'ruc' => isset($var['ruc_empresa']) ? $var['ruc_empresa'] : (isset($var['ruc']) ? $var['ruc'] : null),
-        'clave_acceso' => isset($var['clave_acceso_factura']) ? $var['clave_acceso_factura'] : null,
-        'p12_password' => isset($var['p12_password']) ? $var['p12_password'] : null
+        'clave_acceso' => isset($var['clave_acceso_factura']) ? $var['clave_acceso_factura'] : null
     ]);
 } catch (Exception $e) {
     echo json_encode([

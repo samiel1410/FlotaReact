@@ -57,15 +57,13 @@ export const AuthService = {
    */
   async phpSessionBridge(loginData) {
     try {
+      const token = loginData?.token || loginData?.auth_token || '';
+      if (!token) {
+        console.warn('⚠️ PHP Session Bridge: no hay token para establecer la sesión PHP');
+        return false;
+      }
       const url = `${getPhpBaseUrl()}/login.php`;
-      const response = await axios.post(url, {
-        id_usuario: loginData.user?.id_usuario,
-        tenant_id: loginData.user?.tenant_id || loginData.user?.tenantId || loginData.tenantId,
-        db_name: loginData.db_name,
-        db_host: loginData.db_host,
-        db_user: loginData.db_user,
-        db_pass: loginData.db_pass
-      }, {
+      const response = await axios.post(url, { token }, {
         timeout: 5000,
         withCredentials: true
       });

@@ -5,29 +5,19 @@ require 'vendor/autoload.php';
 $generator = new Picqer\Barcode\BarcodeGeneratorHTML();
 
 try {
-  $estado = $_GET['estado'];
+  $estado = isset($_GET['estado']) ? trim((string)$_GET['estado']) : '';
+  $desde = isset($_GET['desde']) ? trim((string)$_GET['desde']) : '';
+  $hasta = isset($_GET['hasta']) ? trim((string)$_GET['hasta']) : '';
+  $oficina = isset($_GET['oficina']) ? trim((string)$_GET['oficina']) : '';
 
-  $desde = $_GET['desde'];
-  $hasta = $_GET['hasta'];
-  $oficina = $_GET['oficina'];
+  if ($estado === '0') $estado = '';
+  if ($oficina === 'TODAS') $oficina = '';
 
+  // create new PDF document
+  $pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, 'A4', true, 'UTF-8', false);
 
-
-  if($estado==0){
-    $estado="";
-
-  }
-
-  if($oficina=="TODAS"){
-    $oficina="";
-
-  }
-        // create new PDF document
-$pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, 'A4', true, 'UTF-8', false);
-
-
-$conn = conexion();
-$query = "SELECT id_guia,subtotal_12_guia,subtotal_0_guia,
+  $conn = conexion();
+  $query = "SELECT id_guia,subtotal_12_guia,subtotal_0_guia,
 total_guia,impuesto_iva_guia,descuento_guia,subtotal_guia, 
 sucursal_guia,punto_emision_guia, estado_entregado_guia, 
 valor_tarifa_adicional_guia,nombre_sucursal,fecha_guia, 
@@ -36,32 +26,50 @@ sucursal.punto_emision_sucursal ,lugar_destino
 from guia,usuario,sucursal, destino
 WHERE guia.id_fkusuario_guia = usuario.id_usuario 
 AND guia.sucursal_guia = sucursal.id_sucursal 
-AND destino.lugar_destino = guia.destino_guia  ";
+AND destino.lugar_destino = guia.destino_guia ";
 
-if ($estado != "") {
+  $tipos = '';
+  $params = [];
+  if ($estado !== '') {
+    $query .= " AND estado_entregado_guia = ?";
+    $tipos .= 'i';
+    $params[] = (int)$estado;
+  }
+  if ($desde !== '' || $hasta !== '') {
+    if ($desde === '' || $hasta === '') {
+      throw new Exception('Rango de fechas incompleto');
+    }
+    $query .= " AND fecha_guia BETWEEN ? AND ?";
+    $tipos .= 'ss';
+    $params[] = $desde;
+    $params[] = $hasta;
+  }
+  if ($oficina !== '') {
+    $query .= " AND destino.lugar_destino = ?";
+    $tipos .= 's';
+    $params[] = $oficina;
+  }
+  $query .= " GROUP BY id_guia";
 
-    $query .= " AND estado_entregado_guia= $estado";
-};
-
-if($desde!="" || $hasta!= ""){
-    $query .=" AND fecha_guia BETWEEN '$desde' AND '$hasta'";
-
-}
-if($oficina!=""){
-  $query .=" AND destino.lugar_destino =$oficina";
-}
-$query .=" GROUP BY id_guia" ;
-
-
-$recuperar= mysqli_query($conn,$query) or  die(mysqli_error($conn));
-$vals = mysqli_fetch_array($recuperar);
+  $stmtGuia = $conn->prepare($query);
+  if (!$stmtGuia) {
+    throw new Exception('No se pudo preparar la consulta');
+  }
+  if ($tipos !== '') {
+    php_stmt_bind($stmtGuia, $tipos, $params);
+  }
+  $stmtGuia->execute();
+  $recuperar = $stmtGuia->get_result();
+  $stmtGuia->close();
+  $vals = mysqli_fetch_array($recuperar);
 
 
 
 
 //EMPRESA
 $query_empresa= "SELECT  id_empresa, telefono_empresa, correo_empresa, ruc_empresa, direccion_empresa, razon_social_empresa FROM empresa";
-$recuperar_empresa= mysqli_query($conn,$query_empresa) or  die(mysqli_error($conn));
+$recuperar_empresa = mysqli_query($conn, $query_empresa);
+if (!$recuperar_empresa) { throw new Exception('Error interno al consultar la empresa'); }
 $vals_empresa = mysqli_fetch_array($recuperar_empresa);
 $nombre_empresa=$vals_empresa['razon_social_empresa'];
 $direccion_empresa=$vals_empresa['direccion_empresa'];

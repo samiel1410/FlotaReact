@@ -1,24 +1,32 @@
 <?php
-
 require_once("../db.php");
 
-try {
-    // Obtener parámetros siguiendo patrones FlotaFront
-    $sucursal = $_POST['sucursal'] ?? '';
-    $oficinista = $_POST['oficinista'] ?? '';
-    $fecha_inicio = $_POST['fecha_inicio'] ?? '';
-    $fecha_fin = $_POST['fecha_fin'] ?? '';
-    $estado = $_POST['estado'] ?? '';
+header('Content-Type: application/json; charset=utf-8');
 
-    // Validar parámetros requeridos
-    if (empty($sucursal) || empty($fecha_inicio) || empty($fecha_fin)) {
-        throw new Exception('Parámetros requeridos faltantes.');
+try {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        http_response_code(405);
+        echo json_encode(['success' => false, 'mensaje' => 'Método no permitido']);
+        exit;
     }
 
-    // Conexión a base de datos siguiendo patrones FlotaFront
+    $sucursal = trim((string)($_POST['sucursal'] ?? ''));
+    $oficinista = trim((string)($_POST['oficinista'] ?? ''));
+    $fecha_inicio = trim((string)($_POST['fecha_inicio'] ?? ''));
+    $fecha_fin = trim((string)($_POST['fecha_fin'] ?? ''));
+    $estado = trim((string)($_POST['estado'] ?? ''));
+
+    $fechaValida = function ($f) {
+        $d = DateTime::createFromFormat('Y-m-d', $f);
+        return $d && $d->format('Y-m-d') === $f;
+    };
+
+    if ($sucursal === '' || !$fechaValida($fecha_inicio) || !$fechaValida($fecha_fin)) {
+        throw new Exception('Parámetros requeridos faltantes o inválidos.');
+    }
+
     $conn = conexion();
 
-    // Construir consulta SQL con filtros dinámicos
     $sql = "SELECT 
                 b.id_boleto,
                 DATE_FORMAT(b.fecha_boleto, '%Y-%m-%d %H:%i') as fecha_boleto,
@@ -42,37 +50,41 @@ try {
             LEFT JOIN sub_rutas sr ON bd.id_destino_boleto = sr.id_sub_rutas
             INNER JOIN viajes v ON b.id_fkviaje_boleto = v.id_viajes
             INNER JOIN rutas r ON v.id_fkruta_viajes = r.id_rutas
-            WHERE s.suc_codigo_sucursal = '$sucursal' 
-            AND DATE(b.fecha_boleto) BETWEEN '$fecha_inicio' AND '$fecha_fin'";
+            WHERE s.suc_codigo_sucursal = ?
+            AND DATE(b.fecha_boleto) BETWEEN ? AND ?";
 
-    // Filtros adicionales
-    if (!empty($oficinista)) {
-        $sql .= " AND u.id_usuario = '$oficinista'";
+    $tipos = 'sss';
+    $params = [$sucursal, $fecha_inicio, $fecha_fin];
+
+    if ($oficinista !== '') {
+        $sql .= " AND u.id_usuario = ?";
+        $tipos .= 'i';
+        $params[] = (int)$oficinista;
     }
 
     if ($estado !== '') {
-        $sql .= " AND bd.estado_boleto_detalle = '$estado'";
+        $sql .= " AND bd.estado_boleto_detalle = ?";
+        $tipos .= 's';
+        $params[] = $estado;
     }
 
     $sql .= " ORDER BY b.fecha_boleto DESC, b.id_boleto ASC";
 
-
-    // Ejecutar consulta
-    $result = mysqli_query($conn, $sql);
-
-    if (!$result) {
-        throw new Exception('Error en la consulta: ' . mysqli_error($conn));
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        throw new Exception('Error interno al preparar la consulta');
     }
+    php_stmt_bind($stmt, $tipos, $params);
+    $stmt->execute();
+    $result = $stmt->get_result();
 
-    // Procesar datos y calcular resumen
     $datos = [];
     $total_recaudado = 0;
     $boletos_activos = 0;
     $boletos_anulados = 0;
 
-    while ($row = mysqli_fetch_assoc($result)) {
+    while ($row = $result->fetch_assoc()) {
         $datos[] = $row;
-
         if ($row['estado'] == 'Activo') {
             $total_recaudado += $row['total_boleto_detalle'];
             $boletos_activos++;
@@ -80,21 +92,33 @@ try {
             $boletos_anulados++;
         }
     }
+    $stmt->close();
 
-    // Obtener información adicional
-    $info_sql = "SELECT nombre_sucursal FROM sucursal2 WHERE suc_codigo_sucursal = '$sucursal'";
-    $info_result = mysqli_query($conn, $info_sql);
-    $info_sucursal = mysqli_fetch_assoc($info_result);
+    $infoStmt = $conn->prepare("SELECT nombre_sucursal FROM sucursal2 WHERE suc_codigo_sucursal = ?");
+    if (!$infoStmt) throw new Exception('Error interno al consultar la sucursal');
+    $tipoInfo = 's';
+    $paramInfo = [$sucursal];
+    php_stmt_bind($infoStmt, $tipoInfo, $paramInfo);
+    $infoStmt->execute();
+    $infoRow = $infoStmt->get_result()->fetch_assoc();
+    $infoStmt->close();
+    $info_sucursal = $infoRow ?: ['nombre_sucursal' => ''];
 
     $oficinista_nombre = 'Todos';
-    if (!empty($oficinista)) {
-        $ofi_sql = "SELECT nombre_usuario FROM usuario WHERE id_usuario = '$oficinista'";
-        $ofi_result = mysqli_query($conn, $ofi_sql);
-        $ofi_data = mysqli_fetch_assoc($ofi_result);
-        $oficinista_nombre = $ofi_data['nombre_usuario'] ?? 'Desconocido';
+    if ($oficinista !== '') {
+        $ofiStmt = $conn->prepare("SELECT nombre_usuario FROM usuario WHERE id_usuario = ?");
+        if ($ofiStmt) {
+            $tipoOfi = 'i';
+            $idOfi = (int)$oficinista;
+            $paramOfi = [$idOfi];
+            php_stmt_bind($ofiStmt, $tipoOfi, $paramOfi);
+            $ofiStmt->execute();
+            $ofi_data = $ofiStmt->get_result()->fetch_assoc();
+            $ofiStmt->close();
+            $oficinista_nombre = $ofi_data['nombre_usuario'] ?? 'Desconocido';
+        }
     }
 
-    // Respuesta JSON según patrones FlotaFront
     $response = [
         'success' => true,
         'datos' => $datos,
@@ -111,11 +135,9 @@ try {
     echo json_encode($response);
 
 } catch (Exception $e) {
-    $response = [
+    error_log('[obtenerDatosBoleteriaOficina] ' . $e->getMessage());
+    echo json_encode([
         'success' => false,
-        'mensaje' => 'Error al obtener datos: ' . $e->getMessage()
-    ];
-
-    echo json_encode($response);
+        'mensaje' => 'Error al obtener datos'
+    ]);
 }
-?>

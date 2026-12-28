@@ -9,7 +9,7 @@ import toast from 'react-hot-toast';
 import Swal from 'sweetalert2';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
-import { obtenerXmlBoleto, descargarXml } from '../../utils/xmlUtils';
+import { obtenerXmlBoleto, descargarXml, firmarEnviarPhp } from '../../utils/xmlUtils';
 import { validarCorreo, describirCorreo } from '../../utils/emailValidation';
 import { tieneSolicitudAnulacionPendiente } from '../../utils/anulacionUtils';
 import { validarCorreo as validarCorreoApi, getEstadoCorreo } from '../../services/sistema.service';
@@ -272,7 +272,7 @@ export const BoleteriaPage = () => {
       const phpUrl = CONFIG.PHP_URL;
       const xmlUrl = buildPdfUrl(`${phpUrl}/negocioXmlBoleto.php?id_boleto=${item.id_boleto}`);
       console.log('[SRI Reenviar] Paso 2: Solicitando XML a:', xmlUrl);
-      const xmlRes = await fetch(xmlUrl);
+      const xmlRes = await fetch(xmlUrl, { credentials: 'include' });
       const xmlData = await xmlRes.json();
       console.log('[SRI Reenviar] Respuesta XML PHP:', xmlData);
 
@@ -295,25 +295,11 @@ export const BoleteriaPage = () => {
         }
       }
 
-      // 3. Firmar y transmitir al SRI directamente al servicio de firma (CONFIG.API_FIRMA)
-      const firmaUrl = CONFIG.API_FIRMA;
-      console.log('[SRI Reenviar] Paso 3: Enviando a servicio de firma:', `${firmaUrl}/firmar-enviar`, { ruc: rucEmpresa, tieneXml: !!xmlData.xml, tieneClave: !!xmlData.p12_password });
+      // 3. Firmar y transmitir al SRI mediante el PHP del tenant: la clave .p12 nunca sale del servidor
+      console.log('[SRI Reenviar] Paso 3: Firmando vía servidor:', { ruc: rucEmpresa, tieneXml: !!xmlData.xml });
       toast('Firmando y enviando comprobante al SRI...', { icon: '✍️' });
 
-      if (!firmaUrl) {
-        throw new Error('Servicio de firma no configurado en CONFIG.API_FIRMA');
-      }
-
-      const directRes = await fetch(`${firmaUrl}/firmar-enviar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          xml: xmlData.xml,
-          ruc: rucEmpresa,
-          clave: xmlData.p12_password || ''
-        })
-      });
-      const firmaData = await directRes.json();
+      const firmaData = await firmarEnviarPhp(xmlData.xml, rucEmpresa);
       console.log('[SRI Reenviar] Respuesta servicio de firma:', firmaData);
 
       const msgsList = [];

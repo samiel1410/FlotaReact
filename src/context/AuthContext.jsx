@@ -23,10 +23,6 @@ const AUTH_KEYS = [
   'user_data',
   'user',
   'usuario',
-  'db_name',
-  'db_host',
-  'db_user',
-  'db_pass',
   'php_url',
   'empresa_data',
   'id_caja_global',
@@ -193,22 +189,14 @@ export const AuthProvider = ({ children }) => {
       return;
     }
 
-    // Re-establecer la sesión PHP (login.php) ANTES de renderizar la app.
-    const bridgeData = {
-      user: userData,
-      db_name: sessionStorage.getItem('db_name') || localStorage.getItem('db_name') || '',
-      db_host: sessionStorage.getItem('db_host') || localStorage.getItem('db_host') || '',
-      db_user: sessionStorage.getItem('db_user') || localStorage.getItem('db_user') || '',
-      db_pass: sessionStorage.getItem('db_pass') || localStorage.getItem('db_pass') || '',
-    };
-
+    // Re-establecer la sesión PHP (login.php) con el JWT vigente ANTES de renderizar.
     Promise.race([
-      AuthService.phpSessionBridge(bridgeData),
+      AuthService.phpSessionBridge({ token }),
       new Promise((resolve) => setTimeout(resolve, 2000)),
     ])
       .then((ok) => {
         if (ok === false) {
-          console.warn('⚠️ No se pudo restablecer la sesión PHP al recargar: las peticiones PHP usarán credenciales por defecto.');
+          console.warn('⚠️ No se pudo restablecer la sesión PHP al recargar.');
         }
       })
       .finally(() => setLoading(false));
@@ -261,15 +249,11 @@ export const AuthProvider = ({ children }) => {
           refresh_token: loginData.refresh_token,
           backend_url: backendUrlToUse,
           user_data: loginData.user,
-          db_name: loginData.db_name || '',
-          db_host: loginData.db_host || '',
-          db_user: loginData.db_user || '',
-          db_pass: loginData.db_pass || '',
           last_activity_time: Date.now()
         });
 
-        // 2. Puente PHP
-        await AuthService.phpSessionBridge(loginData);
+        // 2. Puente PHP (solo viaja el JWT; sin credenciales de BD)
+        await AuthService.phpSessionBridge({ token: loginData.token });
 
         // 3. Actualizar estado y cargar permisos del rol
         setUser(loginData.user);
@@ -380,15 +364,11 @@ export const AuthProvider = ({ children }) => {
       user_data: userData,
       refresh_token: bridgeData.refresh_token || '',
       backend_url: bridgeData.backend_url || '',
-      db_name: bridgeData.db_name || '',
-      db_host: bridgeData.db_host || '',
-      db_user: bridgeData.db_user || '',
-      db_pass: bridgeData.db_pass || '',
       last_activity_time: Date.now()
     });
 
-    // 2. Puente PHP (sesión legacy)
-    await AuthService.phpSessionBridge(bridgeData);
+    // 2. Puente PHP (solo el JWT de la sesión suplantada)
+    await AuthService.phpSessionBridge({ token });
 
     // 3. Actualizar estado React
     setUser(userData);

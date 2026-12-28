@@ -1,4 +1,5 @@
 <?php
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 require 'db.php';
 $conn = conexion();
 $drop = "DROP PROCEDURE IF EXISTS insertar_ruta";

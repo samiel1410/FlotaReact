@@ -284,7 +284,6 @@ class metodoXmlBoleto
             $respuesta['clave_acceso_boletos'] = $claveAcceso;
             $respuesta['ruc_empresa'] = $rucEmpresa;
             $respuesta['ruc'] = $rucEmpresa;
-            $respuesta['p12_password'] = $datosEmpresa[0]['password_p12']; // Devuelve la contraseña del P12
 
             return ($respuesta);
         } catch (Exception $e) {

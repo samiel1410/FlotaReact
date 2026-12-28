@@ -3,6 +3,7 @@ import { api, clienteApi } from '../../config/axios';
 import Swal from 'sweetalert2';
 import { useAuth } from '../../hooks/useAuth';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { firmarEnviarPhp } from '../../utils/xmlUtils';
 import { guardarContactoCliente, normalizarTelefono } from '../../services/clienteDirectorio.service';
 import { normalizarCorreo, validarCorreo } from '../../utils/emailValidation';
 
@@ -311,26 +312,16 @@ export const FacturacionBoletoSriPage = () => {
       addLog('Paso 3: Generando XML...');
       try {
         const baseUrl = window.location.origin;
-        const xmlRes = await fetch(buildPdfUrl(`${baseUrl}/php/negocioXmlBoleto.php?id_boleto=${idBoleto}`));
+        const xmlRes = await fetch(buildPdfUrl(`${baseUrl}/php/negocioXmlBoleto.php?id_boleto=${idBoleto}`), { credentials: 'include' });
         const xmlData = await xmlRes.json();
 
         if (xmlData.success) {
           addLog('✅ XML generado correctamente');
           addLog('Paso 4: Firmando y enviando al SRI...');
 
-          // Paso 4: Enviar a firmar
-          const firmaUrl = import.meta.env.VITE_API_FIRMA || '';
-          if (firmaUrl) {
-            const firmaRes = await fetch(`${firmaUrl}/firmar-enviar`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                xml: xmlData.xml,
-                ruc: xmlData.ruc || '',
-                clave: xmlData.p12_password || ''
-              })
-            });
-            const firmaData = await firmaRes.json();
+          // Paso 4: Enviar a firmar (el PHP del tenant lee la clave .p12 en el servidor)
+          {
+            const firmaData = await firmarEnviarPhp(xmlData.xml, xmlData.ruc || '');
 
             const msgsList = [];
             if (Array.isArray(firmaData.detalles?.mensajes)) msgsList.push(...firmaData.detalles.mensajes);
@@ -372,10 +363,6 @@ export const FacturacionBoletoSriPage = () => {
               });
               Swal.fire('Error al firmar', errorMsg, 'error');
             }
-          } else {
-            addLog('⚠️ No hay servicio de firma configurado (VITE_API_FIRMA)');
-            addLog('✅ Proceso completado. Esperando autorización manual.');
-            Swal.fire('Completado', 'Boleto registrado. La autorización SRI se procesará manualmente.', 'success');
           }
         } else {
           addLog('❌ Error generando XML');

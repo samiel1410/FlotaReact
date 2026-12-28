@@ -1,4 +1,5 @@
 <?php
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 /**
  * repararClavesAcceso.php
  * Repara la clave_acceso_factura tomando el numero_factura real de la BD,

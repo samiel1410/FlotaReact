@@ -460,11 +460,7 @@ export const PAGES_CONFIG = {
                   token: res.data.token,
                   refresh_token: res.data.refresh_token,
                   user: res.data.user,
-                  backend_url: res.data.backend_url,
-                  db_name: res.data.db_name,
-                  db_host: res.data.db_host,
-                  db_user: res.data.db_user,
-                  db_pass: res.data.db_pass
+                  backend_url: res.data.backend_url
                 }));
 
                 // Abrir nueva pestaña con la ruta exacta respetando subcarpetas si existen

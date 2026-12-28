@@ -33,7 +33,7 @@ export const descargarXml = (xml, nombreArchivo = 'comprobante.xml') => {
 
 const obtenerXmlDesdePhp = async (script, parametro, id) => {
   const url = buildPdfUrl(`${CONFIG.PHP_URL}/${script}?${parametro}=${encodeURIComponent(id)}`);
-  const res = await fetch(url);
+  const res = await fetch(url, { credentials: 'include' });
   const texto = await res.text();
 
   let data;
@@ -57,3 +57,24 @@ export const obtenerXmlBoleto = (idBoleto) =>
 /** Obtiene el XML del comprobante electrónico de una factura. */
 export const obtenerXmlFactura = (idFactura) =>
   obtenerXmlDesdePhp('negocioXmlFacturaData.php', 'id_factura', idFactura);
+
+/**
+ * Firma y envía un comprobante al SRI a través del PHP del tenant. La contraseña
+ * del certificado .p12 nunca sale del servidor (la lee de la BD de la empresa).
+ */
+export const firmarEnviarPhp = async (xml, ruc = '') => {
+  if (!xml) throw new Error('El XML del comprobante está vacío');
+  const res = await fetch(`${CONFIG.PHP_URL}/firmarEnviar.php`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ xml, ruc: ruc || '' })
+  });
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error('El servicio de firma no devolvió una respuesta válida');
+  }
+  return data;
+};

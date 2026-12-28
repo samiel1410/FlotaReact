@@ -124,7 +124,7 @@ export const EntregaService = {
     } catch (e) { /* URL relativa válida */ }
 
     try {
-      const r = await fetch(phpUrl, { credentials: 'same-origin' });
+      const r = await fetch(phpUrl, { credentials: 'include' });
       const contentType = (r.headers.get('content-type') || '').toLowerCase();
 
       // El PHP devuelve el PDF como archivo (stream directo).

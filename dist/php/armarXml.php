@@ -301,8 +301,7 @@ class meotodoXml
             $comprobante = preg_replace("/\r|\n/", '', $xml->asXML());
 
             $respuesta['comprobante']           = $comprobante;
-            $respuesta['clave_acceso_factura']  = $claveAcceso;
-            $respuesta['p12_password']          = $datosEmpresa[0]['password_p12'];
+            $respuesta['clave_acceso_factura']  = $claveAcceso;
 
             return $respuesta;
 

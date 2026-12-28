@@ -104,7 +104,7 @@ export const BuscarGuiaOficinaPage = () => {
 
       const rawUrl = `${CONFIG.PHP_URL}/guiaPdfImpresion.php?id_guia=${encodeURIComponent(guia.id_guia)}&id_usuario_global=${encodeURIComponent(idUsuario)}&tenantId=${encodeURIComponent(tenantId)}`;
       const phpUrl = buildPdfUrl(rawUrl);
-      const res = await fetch(phpUrl);
+      const res = await fetch(phpUrl, { credentials: 'include' });
 
       toast.dismiss('pdf-guia');
 
@@ -150,7 +150,7 @@ export const BuscarGuiaOficinaPage = () => {
 
       const rawUrl = `${CONFIG.PHP_URL}/guiaPdfImpresion.php?id_guia=${encodeURIComponent(guia.id_guia)}&id_usuario_global=${encodeURIComponent(idUsuario)}&reimpreso_por=${encodeURIComponent(nombreUsuario)}&tenantId=${encodeURIComponent(tenantId)}`;
       const phpUrl = buildPdfUrl(rawUrl);
-      const res = await fetch(phpUrl);
+      const res = await fetch(phpUrl, { credentials: 'include' });
 
       toast.dismiss('reimp-guia');
 
