@@ -1086,7 +1086,6 @@ export const NuevoBoletoPage = () => {
   useEffect(() => {
     const handleViajeDespachado = (e) => {
       const data = e.detail;
-      console.log('[NuevoBoletoPage] Evento viaje_despachado recibido:', data);
       
       // 1. Refrescar listado de viajes disponibles para actualizar tiempos de salida calculados
       buscarViajes();

@@ -54,14 +54,10 @@ export const FormaPagoPanel = ({ detalles, onPagosChange, pagadoPor, onPagadoPor
 
   const loadFormasPago = async () => {
     try {
-      console.log('[FormaPagoPanel] cargando formas de pago...');
       const res = await GuiaService.getFormasPagoCombo();
-      console.log('[FormaPagoPanel] respuesta cruda:', res);
       // El endpoint devuelve { data: [...], success } (o el array directo)
       const raw = Array.isArray(res?.data?.data) ? res.data.data : (Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []));
-      console.log('[FormaPagoPanel] filas normalizadas:', raw.length, raw);
       const mapped = raw.map(fp => ({ ...fp, id: fp.id_forma_pago, nombre: fp.nombre_forma_pago }));
-      console.log('[FormaPagoPanel] seteando formasPago:', mapped.length);
       setFormasPago(mapped);
     } catch (e) {
       console.error('[FormaPagoPanel] Error cargando formas de pago:', e);
@@ -143,7 +139,6 @@ export const FormaPagoPanel = ({ detalles, onPagosChange, pagadoPor, onPagadoPor
   const sanitizeNum = (val) => typeof val === 'string' ? val.replace(/,/g, '.') : String(val || '');
 
   const handleAddPago = () => {
-    console.log('[FormaPagoPanel] Agregar click:', { formaPagoId, monto, detalle, formasCargadas: formasPago.length, formasPago });
     const faltaForma = !formaPagoId;
     const montoNum = parseFloat(sanitizeNum(monto));
     const montoMal = !monto || isNaN(montoNum) || montoNum <= 0;

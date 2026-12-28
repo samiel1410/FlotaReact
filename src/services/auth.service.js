@@ -69,7 +69,6 @@ export const AuthService = {
       });
 
       if (response.data?.success) {
-        console.log(`✅ PHP Session Bridge established (${url})`);
         return true;
       }
 
@@ -91,7 +90,6 @@ export const AuthService = {
         timeout: 3000,
         withCredentials: true
       });
-      console.log(`✅ PHP Session closed (${url})`);
       return true;
     } catch (phpErr) {
       console.warn('⚠️ Error al cerrar sesión PHP:', phpErr);

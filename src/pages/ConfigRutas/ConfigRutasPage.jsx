@@ -418,8 +418,7 @@ export const ConfigRutasPage = () => {
   const handleDeleteItinerario = (i) => setItinerarios(prev => prev.filter((_, idx) => idx !== i));
 
   const handleSaveItinerarios = async () => {
-    console.log('[handleSaveItinerarios] INICIO');
-    if (!selectedRoute) { console.log('[handleSaveItinerarios] sin ruta'); return; }
+    if (!selectedRoute) {  return; }
     setSaving(p => ({ ...p, itinerarios: true }));
     try {
       const horarios = itinerarios.map(it => ({
@@ -428,9 +427,7 @@ export const ConfigRutasPage = () => {
         lunes: it.lunes, martes: it.martes, miercoles: it.miercoles,
         jueves: it.jueves, viernes: it.viernes, sabado: it.sabado, domingo: it.domingo,
       }));
-      console.log('[handleSaveItinerarios] horarios:', JSON.stringify(horarios));
       const res = await api.post('/rutas/actualizarHorarioRuta', { id_rutas: selectedRoute.id_rutas, horarios: JSON.stringify(horarios), fecha_inicio: '', fecha_fin: '' });
-      console.log('[handleSaveItinerarios] respuesta:', res.data);
       if (res.data?.success !== false) {
         if (res.data?.rutaDesactivada) {
           toast(res.data.message || 'Ruta desactivada: no se generaron viajes', { icon: 'warning', duration: 6000 });
@@ -441,14 +438,13 @@ export const ConfigRutasPage = () => {
         const refreshRes = await api.get('/rutas/rutasSeleccionPaginado?limit=500&page=1');
         setRoutes(toArr(refreshRes.data?.data));
       } else {
-        console.log('[handleSaveItinerarios] ERROR en respuesta:', res.data?.mensaje);
         toast.error(res.data?.mensaje || 'Error al guardar');
       }
     } catch (e) {
       console.error('[handleSaveItinerarios] EXCEPCION:', e);
       toast.error('Error al guardar itinerarios');
     }
-    finally { console.log('[handleSaveItinerarios] FIN'); setSaving(p => ({ ...p, itinerarios: false })); }
+    finally {  setSaving(p => ({ ...p, itinerarios: false })); }
   };
 
   const handleCancelForm = () => {

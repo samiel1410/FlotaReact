@@ -34,7 +34,6 @@ export const useSocket = () => {
 
     newSocket.on('connect', () => {
       setIsConnected(true);
-      console.log('Socket conectado:', newSocket.id);
       
       // Registrar al usuario en el socket
       newSocket.emit('register_user', {
@@ -47,7 +46,6 @@ export const useSocket = () => {
 
     newSocket.on('disconnect', () => {
       setIsConnected(false);
-      console.log('Socket desconectado');
     });
 
     newSocket.on('connect_error', (err) => {
@@ -57,13 +55,11 @@ export const useSocket = () => {
 
     // Evento legacy de force logout
     newSocket.on('force_logout', (data) => {
-       console.log('Force logout via socket:', data);
        logout();
     });
 
     // ─── NOTIFICACIÓN: Sucursal cambió de ciudad ──────────────────────────
     newSocket.on('sucursal_ciudad_changed', (data) => {
-      console.log('[Socket] Sucursal cambió de ciudad:', data);
       // Solo un toast aunque hayan dos conexiones socket por el id único
       const msg = `🏢 ¡Ciudad de sucursal actualizada!\n${data.nombre_sucursal} cambió de ${data.ciudad_vieja} a ${data.ciudad_nueva}.\n⚠️ Los viajes asociados podrían verse afectados.`;
       toast.error(msg, {
@@ -110,7 +106,6 @@ export const useSocket = () => {
 
     // ─── NOTIFICACIÓN: Reserva próxima a vencer ──────────────────────────
     newSocket.on('reserva_por_vencer', (data) => {
-      console.log('[Socket] Reserva próxima a vencer:', data);
       // Disparar evento para que el header muestre la notificación
       window.dispatchEvent(new CustomEvent('reserva_por_vencer', { detail: data }));
       
@@ -135,7 +130,6 @@ export const useSocket = () => {
 
     // ─── NOTIFICACIÓN: Reserva confirmada ────────────────────────────────
     newSocket.on('reserva_confirmada', (data) => {
-      console.log('[Socket] Reserva confirmada:', data);
       window.dispatchEvent(new CustomEvent('reserva_confirmada', { detail: data }));
       
       toast(data.mensaje || `✅ Reserva #${data.id_boleto} confirmada`, {
@@ -157,7 +151,6 @@ export const useSocket = () => {
 
     // ─── BOLETO INSERTADO (en tiempo real) ────────────────────────────────
     newSocket.on('boleto_insertado', (data) => {
-      console.log('[Socket] Boleto insertado/anulado:', data);
 
       if (!data || !data.id_viaje) return;
 
@@ -210,7 +203,6 @@ export const useSocket = () => {
 
     // ─── VIAJE DESPACHADO (en tiempo real) ────────────────────────────────
     newSocket.on('viaje_despachado', (data) => {
-      console.log('[Socket] Viaje despachado:', data);
       window.dispatchEvent(new CustomEvent('viaje_despachado', { detail: data }));
 
       const esOrigen = data.es_origen !== false;

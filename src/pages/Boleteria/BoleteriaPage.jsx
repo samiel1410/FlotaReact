@@ -252,15 +252,12 @@ export const BoleteriaPage = () => {
   const handleReenviarSri = async (item) => {
     if (!item?.id_boleto) return;
     setReenviandoId(item.id_boleto);
-    console.log('[SRI Reenviar] === INICIO REENVÍO SRI ===', item);
 
     try {
       toast('Iniciando proceso de transmisión SRI...', { icon: 'ℹ️' });
 
       // 1. Preparar boleto (clave de acceso)
-      console.log('[SRI Reenviar] Paso 1: Llamando a prepararBoletoSRI con id_boleto:', item.id_boleto);
       const prepRes = await BoleteriaService.prepararBoletoSRI(item.id_boleto);
-      console.log('[SRI Reenviar] Respuesta prepararBoletoSRI:', prepRes);
 
       if (!prepRes?.success && !prepRes?.clave_acceso) {
         console.warn('[SRI Reenviar] Falló prepararBoletoSRI');
@@ -271,10 +268,8 @@ export const BoleteriaPage = () => {
       // 2. Generar XML (vía PHP negocioXmlBoleto.php)
       const phpUrl = CONFIG.PHP_URL;
       const xmlUrl = buildPdfUrl(`${phpUrl}/negocioXmlBoleto.php?id_boleto=${item.id_boleto}`);
-      console.log('[SRI Reenviar] Paso 2: Solicitando XML a:', xmlUrl);
       const xmlRes = await fetch(xmlUrl, { credentials: 'include' });
       const xmlData = await xmlRes.json();
-      console.log('[SRI Reenviar] Respuesta XML PHP:', xmlData);
 
       if (!xmlData.success || !xmlData.xml) {
         console.warn('[SRI Reenviar] Falló generación de XML:', xmlData);
@@ -296,11 +291,9 @@ export const BoleteriaPage = () => {
       }
 
       // 3. Firmar y transmitir al SRI mediante el PHP del tenant: la clave .p12 nunca sale del servidor
-      console.log('[SRI Reenviar] Paso 3: Firmando vía servidor:', { ruc: rucEmpresa, tieneXml: !!xmlData.xml });
       toast('Firmando y enviando comprobante al SRI...', { icon: '✍️' });
 
       const firmaData = await firmarEnviarPhp(xmlData.xml, rucEmpresa);
-      console.log('[SRI Reenviar] Respuesta servicio de firma:', firmaData);
 
       const msgsList = [];
       if (Array.isArray(firmaData.detalles?.mensajes)) msgsList.push(...firmaData.detalles.mensajes);
@@ -328,7 +321,6 @@ export const BoleteriaPage = () => {
       }
 
       // 4. Registrar estado de autorización en Backend
-      console.log('[SRI Reenviar] Paso 4: Registrando estado en BD:', { id_boleto: item.id_boleto, estadoSri, mensajeSri });
       await BoleteriaService.autorizarBoleto(item.id_boleto, estadoSri, mensajeSri);
 
       if (estadoSri === 'AUTORIZADO' || estadoSri === 'AUTORIZADA') {

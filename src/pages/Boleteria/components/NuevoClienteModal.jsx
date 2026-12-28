@@ -154,14 +154,13 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
   const getMaxLength = () => maxLengthIdentificacion(tipoIdentificacion);
 
   const handleGuardar = async () => {
-    console.log('[NuevoClienteModal] Guardar cliente:', { tipoIdentificacion, identificacion, nombres, direccion, celular, correo, fechaNacimiento });
-    if (!identificacion) { console.log('[NuevoClienteModal] ⛔ Validación: falta identificación'); toast.error('Ingrese la identificación'); return; }
+    if (!identificacion) {  toast.error('Ingrese la identificación'); return; }
     const validacionDocumento = validarIdentificacion(tipoIdentificacion, identificacion);
     if (validacionDocumento && !validacionDocumento.valido) {
       toast.error(validacionDocumento.msg);
       return;
     }
-    if (!nombres) { console.log('[NuevoClienteModal] ⛔ Validación: falta nombre'); toast.error('Ingrese los nombres'); return; }
+    if (!nombres) {  toast.error('Ingrese los nombres'); return; }
     // El correo genérico es intencional (no recibe mensajes); solo se valida
     // que los correos reales tengan un formato/dominio confiable.
     if (correo && !usarCorreoGenerico) {
@@ -171,7 +170,6 @@ export const NuevoClienteModal = ({ isOpen, onClose, onClienteCreado, clienteIni
         return;
       }
     }
-    console.log('[NuevoClienteModal] ✅ Validación pasó, enviando petición...');
 
     setSaving(true);
     try {

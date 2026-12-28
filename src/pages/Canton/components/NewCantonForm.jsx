@@ -17,7 +17,6 @@ const NewCantonForm = ({ initialData, onSubmit, onCancel }) => {
   });
 
   const onFormSubmit = async (data) => {
-    console.log('[NewCantonForm] onFormSubmit called with data:', data);
     if (!data.id_fkprovincia) {
       toast.error('Debe seleccionar una provincia');
       return;
@@ -29,9 +28,7 @@ const NewCantonForm = ({ initialData, onSubmit, onCancel }) => {
         nombre_canton: data.nombre_canton.toUpperCase(),
         id_fkprovincia: data.id_fkprovincia,
       };
-      console.log('[NewCantonForm] Sending payload:', payload);
       const res = await api.post('/canton/cantonInsertarActualizar', payload);
-      console.log('[NewCantonForm] Response:', res.data);
       if (res.data.success) {
         toast.success(isEditing ? 'Cantón actualizado correctamente' : 'Cantón creado correctamente');
         onSubmit(data);

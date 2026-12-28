@@ -77,7 +77,6 @@ const ConvenioForm = ({ initialData, onSubmit, onCancel }) => {
 
   useEffect(() => {
     if (initialData) {
-      console.log('ConvenioForm received initialData:', initialData);
       reset({
         nombre: initialData.nombre_compania_asociada || '',
         ruc: initialData.ruc_compania_asociada || '',

@@ -24,7 +24,6 @@ const AprobacionesPage = () => {
   ];
 
   const handleViewDetails = (id) => {
-    console.log('Ver detalles de aprobación:', id);
     // Implement navigation or modal to show approval details
   };
 

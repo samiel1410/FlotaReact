@@ -53,7 +53,6 @@ export const SubRutaModal = ({ open, onClose, onSave, subruta, catalogoCantones,
   };
 
   const onSubmit = (data) => {
-    console.log('✅ Formulario de SubRuta enviado correctamente. Datos:', data);
     const nombreAutomatico = data.nombre_sub_rutas || (getCantonNombre(data.id_fkorigen_sub_rutas) + ' - ' + getCantonNombre(data.id_fkdestino_sub_rutas));
     onSave({
       ...data,
@@ -64,7 +63,6 @@ export const SubRutaModal = ({ open, onClose, onSave, subruta, catalogoCantones,
   };
 
   const onError = (errors) => {
-    console.log('❌ Error de validación en el formulario:', errors);
   };
 
   if (!open) return null;

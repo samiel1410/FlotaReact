@@ -257,7 +257,6 @@ export const ReagendarBoletoModal = ({ isOpen, onClose, boletoOriginal, onSucces
         fecha_uso: fechaUso
       };
       
-      console.log('[ReagendarBoletoModal] Payload a enviar:', payload);
 
       const response = await api.post('/boleto/reubicarAsiento', payload);
       

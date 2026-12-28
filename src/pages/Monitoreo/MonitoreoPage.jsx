@@ -15,12 +15,10 @@ export const MonitoreoPage = () => {
     if (!socket) return;
 
     socket.on('usuarios_actualizados', (data) => {
-      console.log('Usuarios actualizados:', data);
       setActiveUsers(data);
     });
 
     socket.on('login_history_data', (data) => {
-      console.log('Historial de login:', data);
       if (!historyPausedRef.current) setLoginHistory(data);
     });
 
