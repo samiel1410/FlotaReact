@@ -89,25 +89,31 @@ function verificarAssets() {
 
 console.log('🚀 Desplegando FrontReact...');
 
-console.log('\n[1/4] Compilando (vite build)...');
+console.log('\n[1/5] Ejecutando pruebas (npm test)...');
+if (!run('npm test')) {
+    console.error('❌ ERROR: Las pruebas fallaron. No se despliega nada.');
+    process.exit(1);
+}
+
+console.log('\n[2/5] Compilando (vite build)...');
 if (!run('npm run build')) {
     console.error('❌ ERROR: Falló la compilación. Revisa el log de vite.');
     console.error('   Si el error menciona un binding nativo (rolldown/esbuild), ejecuta: npm install');
     process.exit(1);
 }
 
-console.log('\n[2/4] Copiando php/ y public/ a dist/...');
+console.log('\n[3/5] Copiando php/ y public/ a dist/...');
 if (!run('node scripts/copy-php.js')) {
     console.error('❌ ERROR: Falló la copia de php/.');
     process.exit(1);
 }
 
-console.log('\n[2.5/4] Verificando integridad de dist/...');
+console.log('\n[3.5/5] Verificando integridad de dist/...');
 if (!verificarAssets()) {
     process.exit(1);
 }
 
-console.log('\n[3/4] Sincronizando con Git...');
+console.log('\n[4/5] Sincronizando con Git...');
 if (!DRY_RUN && !run('git add .')) {
     console.error('❌ ERROR: No se pudieron preparar los cambios de Git.');
     process.exit(1);
@@ -125,7 +131,7 @@ if (DRY_RUN) {
     console.log('ℹ️  Sin cambios nuevos: se omite el commit.');
 }
 
-console.log('\n[4/4] Subiendo al repositorio...');
+console.log('\n[5/5] Subiendo al repositorio...');
 if (!run(DRY_RUN ? 'git push --dry-run' : 'git push')) {
     console.error('❌ ERROR: No se pudo subir al repositorio Git.');
     process.exit(1);

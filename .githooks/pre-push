@@ -1,0 +1,31 @@
+#!/bin/sh
+# Se ejecuta automáticamente antes de cada `git push`.
+# Si las pruebas o el lint fallan, el push se cancela y no se sube nada.
+# No omitir con `git push --no-verify`.
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+hay_cambios=0
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+    [ "$local_sha" = "0000000000000000000000000000000000000000" ] && continue
+    hay_cambios=1
+done
+
+[ "$hay_cambios" -eq 1 ] || exit 0
+
+echo "▶ [pre-push] Ejecutando pruebas antes de subir..."
+if ! npm test; then
+    echo ""
+    echo "❌ [pre-push] Las pruebas fallaron: no se subió nada."
+    echo "   Corrige el error y vuelve a intentarlo."
+    exit 1
+fi
+
+echo "▶ [pre-push] Ejecutando lint antes de subir..."
+if ! npm run lint -- --quiet; then
+    echo ""
+    echo "❌ [pre-push] El lint encontró errores: no se subió nada."
+    echo "   Corrige el error y vuelve a intentarlo."
+    exit 1
+fi
+echo "✅ [pre-push] Pruebas y lint superados."
