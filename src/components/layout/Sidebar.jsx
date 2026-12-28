@@ -60,6 +60,7 @@ const MENU = [
       { to: '/rutas', icon: 'fas fa-route', label: 'Rutas', permission: 'administracion.gestion_rutas' },
       { to: '/sub-rutas', icon: 'fas fa-code-branch', label: 'Sub-Rutas', permission: 'administracion.gestion_sub_rutas' },
       { to: '/config-rutas', icon: 'fas fa-cogs', label: 'Config. Rutas', permission: 'administracion.config_rutas' },
+      { to: '/configuracion-operativa', icon: 'fas fa-sliders', label: 'Config. Operativa', permission: 'administracion.configuracion_operativa' },
       { to: '/auditoria-rutas', icon: 'fas fa-history', label: 'Auditoría Rutas', permission: 'administracion.auditoria_rutas' },
       { to: '/alimentos', icon: 'fas fa-utensils', label: 'Alimentos', permission: 'administracion.gestion_alimentos' },
       { to: '/inventario', icon: 'fas fa-boxes', label: 'Inventario', permission: 'administracion.gestion_inventario' },
@@ -84,6 +85,7 @@ const MENU = [
       { to: '/planificacion-viajes', icon: 'fas fa-calendar-alt', label: 'Planificación', permission: 'viajes.planificacion_viajes' },
       { to: '/despacho-viajes', icon: 'fas fa-shipping-fast', label: 'Despacho Viajes', permission: 'viajes.despacho_viaje' },
       { to: '/despachos-oficina', icon: 'fas fa-clipboard-check', label: 'Despachos Oficina', permission: 'viajes.despacho_viaje' },
+      { to: '/tablero-turnos', icon: 'fas fa-table-list', label: 'Tablero de Turnos', permission: 'viajes.tablero_turnos' },
       { to: '/cierre-viajes', icon: 'fas fa-file-invoice', label: 'Cierre Viajes', permission: 'viajes.cierre_viajes' },
     ]
   },
@@ -98,6 +100,7 @@ const MENU = [
       { to: '/guias-companias', icon: 'fas fa-truck-moving', label: 'Guías Compañías', permission: 'guias.guias_companias' },
       { to: '/despacho-guias', icon: 'fas fa-truck-moving', label: 'Desp. Guías Compañías', permission: 'guias.despacho_guias' },
       { to: '/despacho', icon: 'fas fa-truck-loading', label: 'Despacho', permission: 'guias.despacho_guia' },
+      { to: '/redespacho', icon: 'fas fa-truck-fast', label: 'Redespacho', permission: 'guias.redespacho' },
       { to: '/entregas', icon: 'fas fa-hand-holding-usd', label: 'Entrega de Guías', permission: 'guias.entrega_guia' },
       { to: '/seguimiento', icon: 'fas fa-box-open', label: 'Seguimientos', permission: 'guias.seguimiento_guia' },
       { to: '/caja', icon: 'fas fa-cash-register', label: 'Listado Cajas', permission: 'guias.listado_cajas' },
@@ -138,6 +141,10 @@ const MENU = [
       { to: '/bonos', icon: 'fas fa-gift', label: 'Bonos', permission: 'cobros.bonos' },
       { to: '/cuota-admin', icon: 'fas fa-calendar-alt', label: 'Cuota Admin.', permission: 'cobros.cuota_admin' },
       { to: '/promesas-pago', icon: 'fas fa-calendar-check', label: 'Promesas de Pago', permission: 'cobros.listado_cobros' },
+      { to: '/convenios-pago', icon: 'fas fa-file-signature', label: 'Convenios de Pago', permission: 'cobros.convenios_pago' },
+      { to: '/resumen-caja-medios', icon: 'fas fa-coins', label: 'Resumen Caja por Medios', permissionsAny: ['cobros.caja_cobros', 'cobros.cartera_cheques', 'cobros.convenios_pago'] },
+      { to: '/cartera-cheques', icon: 'fas fa-money-check-dollar', label: 'Cartera de Cheques', permission: 'cobros.cartera_cheques' },
+      { to: '/saldos-favor', icon: 'fas fa-piggy-bank', label: 'Saldos a Favor', permissionsAny: ['cobros.cartera_socio', 'cobros.caja_cobros', 'cobros.tipos_cobros'] },
       { to: '/cierre-cobros', icon: 'fas fa-file-invoice', label: 'Cierre x Concepto', permission: 'cobros.cierre_cobros' },
     ]
   },
@@ -206,6 +213,7 @@ const MENU = [
     icon: 'fas fa-chart-bar',
     items: [
       { to: '/reportes', icon: 'fas fa-file-archive', label: 'Reportes', permission: 'reportes.reportes' },
+      { to: '/reportes-viajes-despachados', icon: 'fas fa-file-invoice', label: 'Viajes Despachados', permission: 'reportes.viajes_despachados' },
     ]
   },
 ];

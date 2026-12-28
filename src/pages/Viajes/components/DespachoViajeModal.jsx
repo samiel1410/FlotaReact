@@ -4,7 +4,8 @@ import { api } from '../../../config/axios';
 import ViajesService from '../../../services/viajes.service';
 import { buildPdfUrl } from '../../../utils/pdfUrlUtils';
 import { useAuth } from '../../../context/AuthContext';
-import { DatosPagoDespacho } from './despacho/DatosPagoDespacho';
+import { OperacionesService } from '../../../services/operaciones.service';
+import { MediosPagoEditor, limpiarMedio, validarMediosLocal, fmtMoney, pagoMultipleHabilitado } from '../../../components/operaciones/MediosPagoEditor';
 import { DespachoAjustesDespacho } from './despacho/DespachoAjustesDespacho';
 
 // Margen para centavos de redondeo (venta por cabecera vs. suma de detalles).
@@ -48,6 +49,8 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
   // «Retener todo (100%)»: decisión manual del despacho; el excedente queda
   // como saldo a favor del socio/bus.
   const [retenerTodo, setRetenerTodo] = useState(false);
+  const [mediosPago, setMediosPago] = useState([]);
+  const [configPago, setConfigPago] = useState({ pago_multiple_habilitado: 1, transferencia_comprobante_obligatorio: 1 });
   const [recalculandoRetencion, setRecalculandoRetencion] = useState(false);
 
   // Neto que debe entregar la oficina en este turno. Es el mínimo permitido:
@@ -91,9 +94,9 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
   const entregaExtra = Boolean(detalle) && montoIngresado && montoEntrega - TOLERANCIA_ENTREGA > netoAjustado;
   const autorizacionValida = Boolean(form.aprobado) && String(form.aprobado) !== idOperador;
   const faltaAutorizacion = entregaExtra && !autorizacionValida;
-  const esTransferencia = form.metodo_pago === 'TRANSFERENCIA';
-  const pagoCompleto = Boolean(form.metodo_pago)
-    && (!esTransferencia || (String(form.numero_comprobante || '').trim() !== '' && Boolean(form.imagen_comprobante)));
+  const validacionMedios = validarMediosLocal(mediosPago, configPago);
+  const requiereMedios = netoAjustado > 0.009;
+  const pagoCompleto = requiereMedios ? validacionMedios.ok : true;
 
   // Al cambiar los ajustes, el monto a entregar se sincroniza con el neto.
   // Si el oficinista edita el monto a mano, su valor se respeta.
@@ -116,6 +119,7 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
         if (bRes.success) setBuses(bRes.data);
         if (pRes.success) setPersonal(pRes.data);
         if (uRes.success) setUsuarios(uRes.data);
+        OperacionesService.getConfiguracion().then((cfg) => { if (cfg.success && cfg.data) setConfigPago(cfg.data); }).catch(() => {});
 
         // Cargar detalle del viaje si está disponible
         if (trip?.id_viajes) {
@@ -182,19 +186,9 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
       toast.error('Espere a que termine de recalcularse la retención');
       return;
     }
-    if (!form.metodo_pago) {
-      toast.error('Seleccione la forma de pago: efectivo o transferencia');
+    if (requiereMedios && !validacionMedios.ok) {
+      toast.error(validacionMedios.error || 'Complete los medios de pago del dinero entregado');
       return;
-    }
-    if (form.metodo_pago === 'TRANSFERENCIA') {
-      if (!String(form.numero_comprobante || '').trim()) {
-        toast.error('Ingrese el número de comprobante de la transferencia');
-        return;
-      }
-      if (!form.imagen_comprobante) {
-        toast.error('Suba la foto del comprobante de la transferencia');
-        return;
-      }
     }
     const monto = parseFloat(form.tarifa);
     if (!Number.isFinite(monto) || monto < 0) {
@@ -257,6 +251,9 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
     setLoading(true);
     try {
       // Usar el endpoint v1 (POST /viajes/despacharViajes) que soporta tarifa, motivo, aprobado, etc.
+      const esTransferenciaLegacy = mediosPago.some((m) => m.tipo === 'TRANSFERENCIA');
+      const transferenciaPrincipal = mediosPago.find((m) => m.tipo === 'TRANSFERENCIA');
+      const metodoLegacy = requiereMedios && esTransferenciaLegacy ? 'TRANSFERENCIA' : 'EFECTIVO';
       const res = await api.post('/viajes/despacharViajes', {
         codigo_viaje: form.id_viaje,
         // El <select> usa id_buses como valor; se envía también como id_bus
@@ -272,9 +269,9 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
         fecha_salida: form.fecha_salida,
         hora_salida: form.hora_salida,
         recorrido: form.recorrido || '',
-        metodo_pago: form.metodo_pago,
-        numero_comprobante: esTransferencia ? form.numero_comprobante.trim() : '',
-        imagen_comprobante: esTransferencia ? form.imagen_comprobante : '',
+        metodo_pago: metodoLegacy,
+        numero_comprobante: metodoLegacy === 'TRANSFERENCIA' ? String(transferenciaPrincipal?.numero_comprobante || '').trim() : '',
+        imagen_comprobante: metodoLegacy === 'TRANSFERENCIA' ? String(transferenciaPrincipal?.archivo || '') : '',
         retener_todo: retenerTodo,
         devolucion: {
           monto: devolucionMonto,
@@ -289,11 +286,21 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
           .filter((e) => e.monto > 0),
       });
       if (res.data?.success) {
+        const idDespachoNuevo = res.data?.data?.idDespacho || res.data?.data?.id_despacho;
+        if (requiereMedios && idDespachoNuevo && pagoMultipleHabilitado(configPago)) {
+          const pagoRes = await OperacionesService.registrarMediosDespacho({
+            id_despacho: idDespachoNuevo,
+            medios: mediosPago.map(limpiarMedio),
+            observacion: 'Pago del dinero entregado en el despacho',
+          });
+          if (!pagoRes.success) {
+            toast.error(`Despacho registrado, pero no se registraron los medios de pago: ${pagoRes.message || 'error desconocido'}`, { duration: 9000 });
+          }
+        }
         toast.success('Viaje despachado exitosamente');
         // Abrir PDF de despacho y PDF de listado de pasajeros
         const baseUrl = import.meta.env.VITE_URL_BASE || window.location.origin;
         const nombreUsuario = user?.nombre_usuario || user?.nombre || user?.username || '';
-        const idDespachoNuevo = res.data?.data?.idDespacho || res.data?.data?.id_despacho;
         const paramsDespacho = idDespachoNuevo
           ? `id_despacho=${idDespachoNuevo}&id_viajes=${form.id_viaje}`
           : `id_viajes=${form.id_viaje}`;
@@ -510,20 +517,29 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
                 disabled={loading}
               />
             </div>
-            <DatosPagoDespacho
-              metodoPago={form.metodo_pago}
-              onMetodoPagoChange={(valor) => setForm(f => ({ ...f, metodo_pago: valor }))}
-              monto={form.tarifa}
-              onMontoChange={(valor) => setForm(f => ({ ...f, tarifa: valor }))}
-              numeroComprobante={form.numero_comprobante}
-              onNumeroComprobanteChange={(valor) => setForm(f => ({ ...f, numero_comprobante: valor }))}
-              imagenComprobante={form.imagen_comprobante}
-              onImagenComprobanteChange={(dataUrl) => setForm(f => ({ ...f, imagen_comprobante: dataUrl }))}
-              montoLabel="Dinero a entregar"
-              montoHint={`Neto del turno con ajustes: $${netoAjustado.toFixed(2)} · puede entregar igual o más, nunca menos`}
-              montoError={entregaIncompleta ? `No puede entregar menos de $${netoAjustado.toFixed(2)}` : null}
-              disabled={loading}
-            />
+            {requiereMedios ? (
+              <MediosPagoEditor
+                key={`medios-despacho-${netoAjustado}`}
+                medios={mediosPago}
+                onChange={(lista) => {
+                  setMediosPago(lista);
+                  const totalLista = Math.round(lista.reduce((acc, m) => acc + (Number(m.monto) || 0), 0) * 100) / 100;
+                  setForm((f) => ({ ...f, tarifa: totalLista.toFixed(2) }));
+                }}
+                config={configPago}
+                disabled={loading}
+                montoInicial={netoAjustado.toFixed(2)}
+                titulo="Dinero a entregar — medios de pago"
+                permitirCheque={false}
+              />
+            ) : (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800">
+                <i className="fas fa-circle-check mr-1.5" />No se entrega dinero al conductor en este turno; no se requiere medio de pago.
+              </div>
+            )}
+            <p className="-mt-1 text-[10px] font-semibold text-slate-400">
+              Neto del turno con ajustes: {fmtMoney(netoAjustado)} · puede entregar igual o más, nunca menos.
+            </p>
             {entregaExtra && (
               <p className="mt-2 text-[10px] font-bold text-amber-700">
                 <i className="fas fa-shield-halved mr-1" />
@@ -600,13 +616,11 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
           </button>
           <button onClick={handleDespachar}
             disabled={loading || recalculandoRetencion || !form.bus_disco || entregaIncompleta || faltaAutorizacion || !pagoCompleto}
-            title={!form.metodo_pago
-              ? 'Seleccione la forma de pago: efectivo o transferencia'
+            title={!pagoCompleto
+              ? (validacionMedios.error || 'Complete los medios de pago')
               : (entregaIncompleta
                 ? `No puede entregar menos de $${netoAjustado.toFixed(2)}`
-                : (faltaAutorizacion
-                  ? 'Seleccione quién autoriza la entrega extra'
-                  : (!pagoCompleto ? 'Complete el número y la foto del comprobante' : '')))}
+                : (faltaAutorizacion ? 'Seleccione quién autoriza la entrega extra' : ''))}
             className="h-9 px-6 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 uppercase tracking-widest shadow-sm">
             {loading ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-paper-plane"></i>}
             {loading ? 'Despachando...' : `Despachar ${montoIngresado ? `$${montoEntrega.toFixed(2)}` : 'Viaje'}`}

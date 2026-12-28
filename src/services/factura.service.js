@@ -168,35 +168,6 @@ export const facturaService = {
 
   // ─── SINCRONIZACIÓN ───────────────────────────────────────────────────────
   /**
-   * Sincronizar facturas
-   * @param {number} id_factura
-   * @returns {Promise}
-   */
-  async sincronizarFacturas(id_factura) {
-    try {
-      const response = await api.post('/factura/sincronizarFacturas', { id_factura });
-      return response.data;
-    } catch (error) {
-      console.error('Error al sincronizar facturas:', error);
-      throw error;
-    }
-  },
-
-  /**
-   * Sincronizar facturas del usuario
-   * @returns {Promise}
-   */
-  async sincronizarFacturasUsuario() {
-    try {
-      const response = await api.get('/factura/sincronizarFacturasUsuario');
-      return response.data;
-    } catch (error) {
-      console.error('Error al sincronizar facturas del usuario:', error);
-      throw error;
-    }
-  },
-
-  /**
    * Verificar facturas autorizadas
    * @returns {Promise}
    */

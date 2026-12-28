@@ -6,6 +6,8 @@ import { evaluarCobroGuia, TOLERANCIA_COBRO_GUIA } from '../../../utils/cobroGui
 import { CONFIG } from '../../../config/env';
 import { EntregaService, abrirPdfEntrega } from '../../../services/entrega.service';
 import { GuiaService } from '../../../services/guia.service';
+import { OperacionesService } from '../../../services/operaciones.service';
+import { MediosPagoEditor, limpiarMedio, validarMediosLocal, fmtMoney } from '../../../components/operaciones/MediosPagoEditor';
 
 /**
  * Modal para cobrar factura y entregar guía.
@@ -24,6 +26,9 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formasPago, setFormasPago] = useState([]);
+  const [medios, setMedios] = useState([]);
+  const [configPago, setConfigPago] = useState({ pago_multiple_habilitado: 1, transferencia_comprobante_obligatorio: 1 });
+  const [idempotencia, setIdempotencia] = useState(() => `entrega-${guia?.id_guia || ''}-${Date.now()}`);
   const [facturaData, setFacturaData] = useState(null);
   const [showCamera, setShowCamera] = useState(false);
   const [fotoCapturada, setFotoCapturada] = useState('');
@@ -57,6 +62,7 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
 
   const initModal = async () => {
     try {
+      OperacionesService.getConfiguracion().then((res) => { if (res.success && res.data) setConfigPago(res.data); }).catch(() => {});
       // 1. Obtener formas de pago
       const fpRes = await EntregaService.getFormasPago();
       if (fpRes?.success && fpRes?.data) {
@@ -81,7 +87,7 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
           return;
         }
         setFacturaData({
-          id_factura: null,
+          id_factura: Number(guia.id_guia),
           id_fkcliente_factura: gInfo.id_fkcliente_remitente,
           punto_emision_sucursal: 'NV',
           punto_emision_factura: '000',
@@ -275,8 +281,10 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
   };
 
   const handleSubmit = async () => {
-    if (!formData.monto || !formData.idformapago || !formData.fecha || !formData.concepto) {
-      toast.error('Complete todos los campos obligatorios');
+    const totalValPago = parseFloat(facturaData?.total_factura || 0);
+    const validacionPagoPrevia = validarMediosLocal(medios, configPago, { montoEsperado: totalValPago });
+    if (!validacionPagoPrevia.ok) {
+      toast.error(validacionPagoPrevia.error || 'Complete los medios de pago para cubrir el saldo pendiente');
       return;
     }
 
@@ -298,16 +306,7 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
       return;
     }
 
-    const montoVal = parseFloat(formData.monto);
     const totalVal = parseFloat(facturaData.total_factura || 0);
-    if (montoVal <= 0 || montoVal > totalVal) {
-      toast.error(`El monto debe ser mayor a 0 y no exceder $${totalVal.toFixed(2)}`);
-      return;
-    }
-    if (montoVal + 0.001 < totalVal) {
-      toast.error(`Para cobrar y entregar debe cubrir el saldo pendiente de $${totalVal.toFixed(2)}.`);
-      return;
-    }
 
     setSaving(true);
     try {
@@ -320,30 +319,17 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
       }
       const { nombre_oficina } = userRes.data;
 
-      // 2. Crear comprobante de cobro
-      const comprobantePayload = {
-        id: '',
-        fecha: formData.fecha,
-        concepto: formData.concepto,
-        monto: montoVal,
-        idcliente: facturaData.id_fkcliente_factura,
-        idfactura: facturaData.id_factura,
-        estado: 'COBRADA',
-        idformapago: formData.idformapago,
-        observacion: formData.observacion || '',
-        id_guia: guia.id_guia,
-        destino_guia: destinoGuia || guia.destino_guia || '',
-        archivocomprobante: formData.archivocomprobante,
-        bandera_entregado: 1,
-        nombre_oficina: nombre_oficina || ''
-      };
-
-      const compRes = await EntregaService.insertarComprobante(comprobantePayload, isNotaVenta);
-      if (!compRes?.success) {
-        const errorMsg = compRes?.tipo === 3
-          ? 'No existe una caja aperturada'
-          : (compRes?.message || 'Error al registrar el cobro');
-        toast.error(errorMsg);
+      // 2. Registrar el cobro con medios múltiples (efectivo, transferencia o cheque)
+      const pagoRes = await OperacionesService.registrarPagoDocumento({
+        documento_tipo: isNotaVenta ? 'FACTURA_NOTA_VENTA' : 'FACTURA_GUIA',
+        id_factura: facturaData.id_factura,
+        id_guia: isNotaVenta ? guia.id_guia : undefined,
+        medios: medios.map(limpiarMedio),
+        observacion: formData.observacion || formData.concepto || `Cobro y entrega ${isNotaVenta ? 'nota de venta' : 'guía'} #${guia.id_guia}`,
+        idempotency_key: idempotencia,
+      });
+      if (!pagoRes?.success) {
+        toast.error(pagoRes?.message || 'Error al registrar el cobro');
         setSaving(false);
         return;
       }
@@ -464,70 +450,24 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
               </div>
             </div>
 
-            {/* Datos de cobro */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  Monto USD <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  max={facturaData.total_factura}
-                  name="monto"
-                  value={formData.monto}
-                  onChange={handleChange}
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-slate-50 text-slate-800 font-semibold"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  Forma Pago <span className="text-red-500">*</span>
-                </label>
-                <select
-                  name="idformapago"
-                  value={formData.idformapago}
-                  onChange={handleChange}
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                >
-                  <option value="">Seleccionar</option>
-                  {formasPago.map(fp => (
-                    <option key={fp.id_forma_pago} value={fp.id_forma_pago}>
-                      {fp.nombre_forma_pago}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  Fecha <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="date"
-                  name="fecha"
-                  value={formData.fecha}
-                  onChange={handleChange}
-                  className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                />
-              </div>
-            </div>
-
+            <MediosPagoEditor
+              medios={medios}
+              onChange={(lista) => { setMedios(lista); setIdempotencia(`entrega-${guia?.id_guia || ''}-${Date.now()}`); }}
+              config={configPago}
+              disabled={saving}
+              montoEsperado={parseFloat(facturaData.total_factura || 0)}
+              montoInicial={parseFloat(facturaData.total_factura || 0).toFixed(2)}
+              titulo="Medios de pago (debe cubrir el saldo total para entregar)"
+            />
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">
-                Nº Depósito / Transferencia / Otros... <span className="text-red-500">*</span>
-              </label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">Observación</label>
               <input
                 type="text"
-                name="concepto"
-                value={formData.concepto}
-                onChange={(e) => setFormData(prev => ({ ...prev, concepto: e.target.value.toUpperCase() }))}
-                placeholder="Número de referencia"
-                className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
-                required
+                name="observacion"
+                value={formData.observacion}
+                onChange={handleChange}
+                placeholder="Opcional: referencia, nota de quien recibe..."
+                className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
 
@@ -763,7 +703,7 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
             <button
               onClick={handleSubmit}
               className="px-6 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium shadow-sm transition-colors flex items-center gap-2 disabled:opacity-60"
-              disabled={saving || !cedulaValida || cedulaInvalida || cedulaNoCoincide || (nombreObligatorio && !nombreRecibe.trim())}
+              disabled={saving || !cedulaValida || cedulaInvalida || cedulaNoCoincide || (nombreObligatorio && !nombreRecibe.trim()) || !validarMediosLocal(medios, configPago, { montoEsperado: parseFloat(facturaData?.total_factura || 0) }).ok}
             >
               {saving ? (
                 <><i className="fas fa-spinner fa-spin"></i> Procesando...</>

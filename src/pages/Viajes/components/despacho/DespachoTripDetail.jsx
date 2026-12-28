@@ -1,7 +1,7 @@
 import React from 'react';
 import DespachoOcupacionBar from './DespachoOcupacionBar';
 import DespachoAsientosTable from './DespachoAsientosTable';
-import DatosPagoDespacho from './DatosPagoDespacho';
+import { MediosPagoEditor } from '../../../../components/operaciones/MediosPagoEditor';
 import DespachoAjustesDespacho from './DespachoAjustesDespacho';
 import { buildPdfUrl } from '../../../../utils/pdfUrlUtils';
 import { useAuth } from '../../../../context/AuthContext';
@@ -25,6 +25,9 @@ export const DespachoTripDetail = ({
   onOpenRetencionesModal,
   pagoDespacho = {},
   onPagoChange,
+  mediosPago = [],
+  configPagoDespacho = {},
+  onMediosChange,
   usuarios = [],
   ajustesDespacho = { devolucion: { monto: '', motivo: '', autoriza: '' }, egresos: [] },
   onDevolucionChange,
@@ -445,19 +448,25 @@ export const DespachoTripDetail = ({
           disabled={despachando || noCumpliendo}
         />
       </div>
-      <DatosPagoDespacho
-        metodoPago={pagoDespacho.metodoPago || ''}
-        onMetodoPagoChange={(valor) => onPagoChange?.({ metodoPago: valor })}
-        monto={pagoDespacho.monto ?? ''}
-        onMontoChange={(valor) => onPagoChange?.({ monto: valor })}
-        numeroComprobante={pagoDespacho.numeroComprobante || ''}
-        onNumeroComprobanteChange={(valor) => onPagoChange?.({ numeroComprobante: valor })}
-        imagenComprobante={pagoDespacho.imagenComprobante || ''}
-        onImagenComprobanteChange={(dataUrl) => onPagoChange?.({ imagenComprobante: dataUrl })}
-        montoLabel="Dinero a entregar"
-        montoHint={`Neto del turno con ajustes: $${Number(netoAjustado || 0).toFixed(2)} · puede entregar igual o más, nunca menos`}
-        disabled={despachando || noCumpliendo}
-      />
+      {Number(netoAjustado) > 0.009 ? (
+        <MediosPagoEditor
+          key={`medios-despacho-panel-${Number(netoAjustado).toFixed(2)}`}
+          medios={mediosPago}
+          onChange={onMediosChange}
+          config={configPagoDespacho}
+          disabled={despachando || noCumpliendo}
+          montoInicial={Number(netoAjustado).toFixed(2)}
+          titulo="Dinero a entregar — medios de pago"
+          permitirCheque={false}
+        />
+      ) : (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-bold text-emerald-800">
+          <i className="fas fa-circle-check mr-1.5" />No se entrega dinero al conductor en este turno; no se requiere medio de pago.
+        </div>
+      )}
+      <p className="mt-1 text-[10px] font-semibold text-slate-400">
+        Neto del turno con ajustes: ${Number(netoAjustado || 0).toFixed(2)} · puede entregar igual o más, nunca menos.
+      </p>
     </div>
   ) : null;
 

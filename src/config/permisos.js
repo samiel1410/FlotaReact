@@ -44,6 +44,7 @@ export const SUBGROUPS_ADMIN = [
       gestion_alimentos: 'Alimentos',
       gestion_inventario: 'Inventario',
       gestion_impresoras: 'Impresoras',
+      configuracion_operativa: 'Configuración Operativa',
     }
   }
 ];
@@ -85,6 +86,7 @@ export const ALL_PERMISSIONS = {
       planificacion_viajes: 'Planificación',
       despacho_viaje: 'Despacho Viajes',
       cierre_viajes: 'Cierre Viajes',
+      tablero_turnos: 'Tablero de Turnos',
     }
   },
   guias: {
@@ -97,6 +99,7 @@ export const ALL_PERMISSIONS = {
       guias_companias: 'Guías Compañías',
       despacho_guias: 'Desp. Guías Compañías',
       despacho_guia: 'Despacho',
+      redespacho: 'Redespacho de Encomiendas',
       entrega_guia: 'Entrega de Guías',
       seguimiento_guia: 'Seguimientos',
       reimpresion: 'Reimpresión de Guías',
@@ -130,6 +133,8 @@ export const ALL_PERMISSIONS = {
       bonos: 'Bonos',
       cuota_admin: 'Cuota Admin.',
       cierre_cobros: 'Cierre x Concepto',
+      convenios_pago: 'Convenios de Pago',
+      cartera_cheques: 'Cartera de Cheques',
     }
   },
   boletos: {
@@ -184,6 +189,7 @@ export const ALL_PERMISSIONS = {
     icon: 'fas fa-chart-bar',
     permisos: {
       reportes: 'Reportes',
+      viajes_despachados: 'Viajes Despachados',
     }
   }
 };

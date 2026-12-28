@@ -1,371 +1,183 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
+import Modal from '../../../components/common/Modal';
 import { api } from '../../../config/axios';
-import { getFormasPago } from '../../../services/formapago.service';
+import { OperacionesService } from '../../../services/operaciones.service';
 import { evaluarCobroGuia, TOLERANCIA_COBRO_GUIA } from '../../../utils/cobroGuiaUtils';
+import { MediosPagoEditor, limpiarMedio, validarMediosLocal, fmtMoney } from '../../../components/operaciones/MediosPagoEditor';
 
 /**
- * Modal para cobrar una factura asociada a una guía.
- * Recrea la funcionalidad de CobrarFactura de ExtJS.
+ * Modal para cobrar una factura de guía o una nota de venta.
+ * Permite uno o varios medios de pago (efectivo, transferencia/depósito con
+ * comprobante o cheque) y abonos parciales. Los números de comprobante son
+ * únicos por empresa; el pago queda registrado en la caja de Encomiendas
+ * (guías) o Notas de Venta.
  */
 export const CobrarFacturaModal = ({ guia, onClose, onSuccess, isNotaVenta = false, facturaDataPreloaded = null, cajaId = null }) => {
   const [loadingInit, setLoadingInit] = useState(true);
   const [saving, setSaving] = useState(false);
   const [facturaData, setFacturaData] = useState(null);
-  const [formasPago, setFormasPago] = useState([]);
-  
-  const [formData, setFormData] = useState({
-    monto: '',
-    idformapago: '',
-    fecha: new Date().toISOString().split('T')[0],
-    concepto: '',
-    observacion: '',
-    archivocomprobante: ''
-  });
-
-  const fileInputRef = useRef(null);
-  const fetchedRef = useRef(false);
+  const [documentoId, setDocumentoId] = useState(null);
+  const [numeroDocumento, setNumeroDocumento] = useState('');
+  const [config, setConfig] = useState({});
+  const [medios, setMedios] = useState([]);
+  const [monto, setMonto] = useState('');
+  const [observacion, setObservacion] = useState('');
+  const [idempotencia, setIdempotencia] = useState(() => `doc-${guia?.id_guia || ''}-${Date.now()}`);
 
   useEffect(() => {
-    // Evitar doble petición en React StrictMode
-    if (fetchedRef.current) return;
-    fetchedRef.current = true;
-
-    const init = async () => {
+    let activo = true;
+    (async () => {
       try {
-        // 1. Obtener formas de pago
-        const fPagosRes = await getFormasPago({ limite: 1000 });
-        if (fPagosRes.success && fPagosRes.data) {
-          setFormasPago(fPagosRes.data);
-        }
+        const configRes = await OperacionesService.getConfiguracion();
+        if (activo && configRes.success) setConfig(configRes.data || {});
 
         if (isNotaVenta) {
-          // Para Notas de Venta, no hay factura. Cobramos el total_guia directamente.
           const { GuiaNotaVentaService } = await import('../../../services/guiaNotaVenta.service');
-          
-          // Obtenemos los detalles del remitente y el total de la guía
           const infoRes = await GuiaNotaVentaService.informacionGuia(guia.id_guia);
-          if (infoRes) {
-            let gInfo = infoRes.data || infoRes;
-            if (Array.isArray(gInfo)) gInfo = gInfo[0];
-            
-            if (!gInfo) {
-              toast.error('La guía no contiene información válida');
-              onClose();
-              return;
-            }
-            const restante = parseFloat(gInfo.por_cobrar !== undefined ? gInfo.por_cobrar : (gInfo.total_guia || 0));
-
-            if (restante <= TOLERANCIA_COBRO_GUIA) {
-              toast.success('La nota de venta ya se encuentra cobrada en su totalidad');
-              onClose();
-              return;
-            }
-
-            setFacturaData({
-              id_factura: null,
-              id_fkcliente_factura: gInfo.id_fkcliente_remitente,
-              punto_emision_sucursal: 'NV',
-              punto_emision_factura: '000',
-              numero_factura: gInfo.numero_guia_final || gInfo.numero_guia || gInfo.id_guia,
-              total_factura: restante.toFixed(2)
-            });
-            setFormData(prev => ({
-              ...prev,
-              monto: restante.toFixed(2)
-            }));
-          } else {
-            toast.error('No se pudo obtener la información de la Nota de Venta');
-            onClose();
+          if (!activo) return;
+          let gInfo = infoRes?.data || infoRes;
+          if (Array.isArray(gInfo)) gInfo = gInfo[0];
+          if (!gInfo) {
+            toast.error('La guía no contiene información válida');
+            onClose?.();
+            return;
           }
-        } else {
-          // 2. Obtener datos de la factura a cobrar
-          // Si ya tenemos datos precargados desde handleCharge, no duplicamos la petición
-          let fData = null;
-          if (facturaDataPreloaded) {
-            fData = facturaDataPreloaded;
-          } else {
-            const factDataRes = await api.get(`/factura/autorizadofacturaxguia?id_guia=${guia.id_guia}`);
-            const facturas = factDataRes?.data?.data || [];
-            if (facturas.length > 0) {
-              fData = facturas[0];
-            }
+          const restante = parseFloat(gInfo.por_cobrar !== undefined ? gInfo.por_cobrar : (gInfo.total_guia || 0)) || 0;
+          const totalGuia = parseFloat(gInfo.total_guia || restante) || 0;
+          if (restante <= TOLERANCIA_COBRO_GUIA) {
+            toast.success('La nota de venta ya se encuentra cobrada en su totalidad');
+            onClose?.();
+            return;
           }
-          
-          if (fData) {
-            // Obtener suma ya cobrada
-            let cobrado = 0;
-            try {
-              const sumRes = await api.get(`/factura/facturaidguicobradasuma?id_guia=${guia.id_guia}`);
-              const sumData = sumRes?.data?.data !== undefined ? sumRes.data.data : (sumRes?.data !== undefined ? sumRes.data : sumRes);
-              cobrado = parseFloat(sumData?.total_factura || sumData || 0) || 0;
-            } catch (e) {
-              console.warn('[CobrarFacturaModal] Error obteniendo cobrado:', e);
-            }
-            
-            const totalAFacturar = parseFloat(fData.total_factura || 0);
-            const { cobrada, saldoPendiente } = evaluarCobroGuia(totalAFacturar, cobrado);
-
-            if (cobrada) {
-              toast.success('La guía ya se encuentra cobrada en su totalidad');
-              onClose();
-              return;
-            }
-            
-            setFacturaData({
-              ...fData,
-              total_factura: saldoPendiente.toFixed(2)
-            });
-            setFormData(prev => ({
-              ...prev,
-              monto: saldoPendiente.toFixed(2)
-            }));
-          } else {
-            toast.error('Esta guía no tiene una factura autorizada para cobrar. Debe facturar la guía primero.');
-            onClose();
-          }
+          setFacturaData({ total_factura: totalGuia.toFixed(2), id_fkcliente_factura: gInfo.id_fkcliente_remitente });
+          setDocumentoId(Number(guia.id_guia));
+          setNumeroDocumento(`NV ${gInfo.punto_emision_guia || ''}-${gInfo.numero_guia || guia.id_guia}`);
+          setMonto(restante.toFixed(2));
+          return;
         }
+
+        let fData = facturaDataPreloaded;
+        if (!fData) {
+          const factDataRes = await api.get(`/factura/autorizadofacturaxguia?id_guia=${guia.id_guia}`);
+          const facturas = factDataRes?.data?.data || [];
+          if (facturas.length > 0) fData = facturas[0];
+        }
+        if (!activo) return;
+        if (!fData) {
+          toast.error('Esta guía no tiene una factura autorizada para cobrar. Debe facturar la guía primero.');
+          onClose?.();
+          return;
+        }
+        let cobrado = 0;
+        try {
+          const sumRes = await api.get(`/factura/facturaidguicobradasuma?id_guia=${guia.id_guia}`);
+          const sumData = sumRes?.data?.data !== undefined ? sumRes.data.data : sumRes?.data;
+          cobrado = parseFloat(sumData?.total_factura || sumData || 0) || 0;
+        } catch (e) { console.warn('[CobrarFacturaModal] Error obteniendo cobrado:', e); }
+        const totalAFacturar = parseFloat(fData.total_factura || 0);
+        const { cobrada, saldoPendiente } = evaluarCobroGuia(totalAFacturar, cobrado);
+        if (cobrada) {
+          toast.success('La guía ya se encuentra cobrada en su totalidad');
+          onClose?.();
+          return;
+        }
+        setFacturaData({ ...fData, total_factura: totalAFacturar.toFixed(2), saldo_pendiente: saldoPendiente.toFixed(2) });
+        setDocumentoId(Number(fData.id_factura));
+        setNumeroDocumento(`${fData.punto_emision_sucursal || ''}-${fData.punto_emision_factura || ''}-${String(fData.numero_factura || '').padStart(9, '0')}`);
+        setMonto(saldoPendiente.toFixed(2));
       } catch (err) {
         console.error('Error inicializando modal de cobro', err);
-        toast.error('Error al cargar datos de factura');
-        onClose();
-      } finally {
-        setLoadingInit(false);
-      }
-    };
-    init();
-  }, [guia.id_guia, onClose]);
+        if (activo) { toast.error('Error al cargar datos de factura'); onClose?.(); }
+      } finally { if (activo) setLoadingInit(false); }
+    })();
+    return () => { activo = false; };
+  }, [guia?.id_guia]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-  };
-
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setFormData(prev => ({ ...prev, archivocomprobante: reader.result }));
-      };
-      reader.readAsDataURL(file);
-    } else {
-      setFormData(prev => ({ ...prev, archivocomprobante: '' }));
-    }
-  };
+  const saldo = Number(facturaData?.saldo_pendiente ?? facturaData?.total_factura ?? 0);
+  const montoNum = Number(monto);
+  const montoValido = Number.isFinite(montoNum) && montoNum > 0 && montoNum <= saldo + 0.009;
+  const validacion = useMemo(() => validarMediosLocal(medios, config, { montoEsperado: montoValido ? montoNum : null }), [medios, config, montoValido, montoNum]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.monto || !formData.idformapago || !formData.fecha || !formData.concepto) {
-      toast.error('Por favor complete todos los campos obligatorios');
-      return;
-    }
-
-    const montoVal = parseFloat(formData.monto);
-    if (montoVal <= 0 || montoVal > parseFloat(facturaData.total_factura)) {
-      toast.error(`El monto debe ser mayor a 0 y no puede exceder el total a cobrar ($${facturaData.total_factura})`);
-      return;
-    }
-
+    if (!documentoId) { toast.error('No se identificó el documento a cobrar'); return; }
+    if (!montoValido) { toast.error(`El monto debe ser mayor a 0 y no superar el saldo pendiente (${fmtMoney(saldo)})`); return; }
+    if (!validacion.ok) { toast.error(validacion.error || 'Revise los medios de pago'); return; }
     setSaving(true);
     try {
-      const payload = {
-        id: "",
-        fecha: formData.fecha,
-        concepto: formData.concepto,
-        monto: montoVal,
-        idcliente: facturaData.id_fkcliente_factura,
-        idfactura: facturaData.id_factura,
-        estado: 'COBRADA',
-        idformapago: formData.idformapago,
-        tipo: isNotaVenta ? 2 : 1, // 2 para guía directa/nota de venta, 1 para factura
-        observacion: formData.observacion || ' ',
-        id_guia: guia.id_guia,
-        destino_guia: guia.destino_guia || guia.destino || '',
-        archivocomprobante: formData.archivocomprobante,
-        id_caja_global: cajaId // ← se envía para que el backend sepa qué caja usar
-      };
-
-      let res;
-      if (isNotaVenta) {
-        const { GuiaNotaVentaService } = await import('../../../services/guiaNotaVenta.service');
-        res = await GuiaNotaVentaService.insertarComprobante(payload);
-      } else {
-        res = await api.post('/comprobantecobro/comprobanteCobroInsertarActualizar', payload);
-      }
-      
-      const respuesta = isNotaVenta ? res : (res?.data || res);
-      
-      // Si el backend indica que no hay caja aperturada (tipo === 3)
-      if (respuesta && respuesta.tipo === 3) {
-        toast.error(respuesta?.message || 'No hay una caja aperturada. Debe aperturar una caja de notas de venta primero.');
+      const res = await OperacionesService.registrarPagoDocumento({
+        documento_tipo: isNotaVenta ? 'FACTURA_NOTA_VENTA' : 'FACTURA_GUIA',
+        id_factura: documentoId,
+        id_guia: isNotaVenta ? guia.id_guia : undefined,
+        medios: medios.map(limpiarMedio),
+        observacion: observacion.trim() || `Cobro ${isNotaVenta ? 'nota de venta' : 'guía'} ${numeroDocumento}`,
+        id_caja: cajaId || undefined,
+        idempotency_key: idempotencia,
+      });
+      if (!res.success) {
+        toast.error(res.message || 'Error al registrar el cobro');
         return;
       }
-      
-      if (respuesta && respuesta.success) {
-        toast.success('Cobro registrado correctamente');
-        if (onSuccess) onSuccess();
-        onClose();
-      } else {
-        toast.error(respuesta?.message || (typeof respuesta?.data === 'string' ? respuesta.data : 'Error al registrar el cobro'));
-      }
+      toast.success(res.message || 'Cobro registrado correctamente');
+      onSuccess?.(res.data);
+      onClose?.();
     } catch (err) {
       console.error(err);
       toast.error('Ocurrió un error al guardar el comprobante');
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   };
 
-  if (loadingInit) {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-        <div className="bg-white rounded-xl shadow-2xl p-8 flex flex-col items-center">
-          <i className="fas fa-spinner fa-spin text-3xl text-blue-600 mb-4"></i>
-          <p className="text-slate-600 font-medium">Cargando información de factura...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!facturaData) return null;
-
-  const numFactura = String(facturaData.numero_factura).padStart(9, '0');
-  const nombreFactura = `${facturaData.punto_emision_sucursal}-${facturaData.punto_emision_factura}-${numFactura}`;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="bg-slate-800 px-6 py-4 flex items-center justify-between">
-          <h2 className="text-white text-lg font-bold flex items-center gap-2">
-            <i className="fas fa-money-bill-wave text-green-400"></i> REALIZAR COBRO
-          </h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
-            <i className="fas fa-times text-xl"></i>
-          </button>
+    <Modal isOpen={true} onClose={saving ? undefined : onClose} title="Realizar cobro" width="max-w-2xl">
+      {loadingInit ? (
+        <div className="py-12 flex flex-col items-center gap-3">
+          <i className="fas fa-spinner fa-spin text-2xl text-indigo-600" />
+          <p className="text-xs font-semibold text-slate-500">Cargando información del documento...</p>
         </div>
-
-        {/* Body */}
-        <form onSubmit={handleSubmit} className="p-6 flex flex-col gap-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-slate-50 p-4 rounded-lg border border-slate-200">
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">{isNotaVenta ? 'Nota de Venta' : 'Factura'}</label>
-              <div className="text-slate-900 font-medium px-3 py-2 bg-white border border-slate-200 rounded-md">
-                {isNotaVenta ? `Guía #${facturaData.numero_factura}` : nombreFactura}
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Total a cobrar</label>
-              <div className="text-green-700 font-bold px-3 py-2 bg-green-50 border border-green-200 rounded-md">
-                ${facturaData.total_factura}
-              </div>
-            </div>
+      ) : !facturaData ? null : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div><p className="text-[10px] font-black text-slate-400 uppercase">Documento</p><p className="font-mono font-bold text-slate-800">{numeroDocumento}</p><p className="text-[10px] text-slate-500">{isNotaVenta ? 'Nota de venta' : 'Factura de guía'}</p></div>
+            <div><p className="text-[10px] font-black text-slate-400 uppercase">Guía</p><p className="font-semibold text-slate-700">#{guia?.id_guia} {guia?.destino_guia || guia?.destino || ''}</p></div>
+            <div><p className="text-[10px] font-black text-slate-400 uppercase">Saldo pendiente</p><p className="font-mono font-black text-rose-600">{fmtMoney(saldo)}</p></div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Monto USD <span className="text-red-500">*</span></label>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1">Monto a cobrar ($) *</label>
               <input
-                type="number"
-                step="0.01"
-                min="0.1"
-                max={facturaData.total_factura}
-                name="monto"
-                value={formData.monto}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
+                type="number" min="0.01" max={saldo} step="0.01" value={monto}
+                disabled={saving}
+                onChange={(e) => { setMonto(e.target.value); setIdempotencia(`doc-${guia?.id_guia || ''}-${Date.now()}`); }}
+                className="w-full h-9 px-3 text-xs font-mono font-black text-emerald-700 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none"
               />
+              {montoValido && montoNum < saldo - 0.009 && <p className="text-[10px] font-bold text-amber-600 mt-1">Abono parcial · saldo restante: {fmtMoney(saldo - montoNum)}</p>}
             </div>
             <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Forma Pago <span className="text-red-500">*</span></label>
-              <select
-                name="idformapago"
-                value={formData.idformapago}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              >
-                <option value="">Seleccionar</option>
-                {formasPago.map(fp => (
-                  <option key={fp.id_forma_pago} value={fp.id_forma_pago}>
-                    {fp.nombre_forma_pago}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-1">Fecha <span className="text-red-500">*</span></label>
-              <input
-                type="date"
-                name="fecha"
-                value={formData.fecha}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider mb-1">Observación</label>
+              <input type="text" value={observacion} disabled={saving} onChange={(e) => setObservacion(e.target.value)} placeholder="Ej: pago en ventanilla, transferencia..." className="w-full h-9 px-3 text-xs font-semibold border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none" />
             </div>
           </div>
 
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">Nº Depósito / Transferencia / Otros... <span className="text-red-500">*</span></label>
-            <input
-              type="text"
-              name="concepto"
-              value={formData.concepto}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 uppercase"
-              required
-            />
-          </div>
+          <MediosPagoEditor
+            medios={medios} onChange={setMedios} config={config} disabled={saving}
+            montoEsperado={montoValido ? montoNum : null}
+            montoInicial={saldo.toFixed(2)}
+            titulo="Medios de pago del cobro"
+          />
 
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">Observación</label>
-            <input
-              type="text"
-              name="observacion"
-              value={formData.observacion}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">Imagen (Opcional)</label>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handleFileChange}
-              ref={fileInputRef}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          {/* Footer actions */}
-          <div className="flex items-center justify-end gap-3 mt-4 pt-4 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md font-medium transition-colors"
-              disabled={saving}
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-md font-medium shadow-sm transition-colors flex items-center gap-2"
-              disabled={saving}
-            >
-              {saving ? (
-                <><i className="fas fa-spinner fa-spin"></i> Guardando...</>
-              ) : (
-                <><i className="fas fa-save"></i> Guardar</>
-              )}
+          <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+            <button type="button" onClick={onClose} disabled={saving} className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50">Cancelar</button>
+            <button type="submit" disabled={saving || !montoValido || !validacion.ok} className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 flex items-center gap-1.5">
+              {saving ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-hand-holding-dollar" />}
+              {saving ? 'Registrando...' : `Registrar cobro ${validacion.ok ? fmtMoney(validacion.total) : ''}`}
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 };
+
+export default CobrarFacturaModal;

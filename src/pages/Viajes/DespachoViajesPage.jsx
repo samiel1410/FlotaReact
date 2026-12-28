@@ -3,6 +3,8 @@ import toast from 'react-hot-toast';
 import Swal from 'sweetalert2';
 import ViajesService from '../../services/viajes.service';
 import { api } from '../../config/axios';
+import { OperacionesService } from '../../services/operaciones.service';
+import { pagoMultipleHabilitado, limpiarMedio, validarMediosLocal } from '../../components/operaciones/MediosPagoEditor';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
 import { firmarEnviarPhp } from '../../utils/xmlUtils';
 import { useAuth } from '../../context/AuthContext';
@@ -65,12 +67,20 @@ export const DespachoViajesPage = () => {
   const [modalRetencionesInfo, setModalRetencionesInfo] = useState(null);
   const [cambiando, setCambiando] = useState(false);
   // Pago del despacho: se llena en el propio panel y se envía al confirmar.
+  const [configPagoDespacho, setConfigPagoDespacho] = useState({ pago_multiple_habilitado: 1 });
   const [pagoDespacho, setPagoDespacho] = useState({
     metodoPago: '',
     monto: '',
     numeroComprobante: '',
     imagenComprobante: '',
   });
+  const [mediosDespacho, setMediosDespacho] = useState([]);
+
+  useEffect(() => {
+    let activo = true;
+    OperacionesService.getConfiguracion().then((res) => { if (activo && res.success && res.data) setConfigPagoDespacho(res.data); }).catch(() => {});
+    return () => { activo = false; };
+  }, []);
   // «Retener todo (100%)»: opción manual del despacho; el excedente queda como
   // saldo a favor del socio/bus.
   const [retenerTodo, setRetenerTodo] = useState(false);
@@ -177,6 +187,7 @@ export const DespachoViajesPage = () => {
     setDetailData(null);
     setAjustesDespacho(ajustesIniciales());
     setRetenerTodo(false);
+    setMediosDespacho([]);
     try {
       const id = trip.id_viajes || trip.id_viaje;
       const userSucursalId = user?.id_fksucursal_usuario || user?.sucursal_usuario || user?.id_sucursal || user?.id_fksucursal;
@@ -359,22 +370,14 @@ export const DespachoViajesPage = () => {
       toast.error('No hay ventas nuevas por despachar en este viaje para su oficina.');
       return;
     }
-    if (!pagoDespacho.metodoPago) {
-      toast.error('Seleccione la forma de pago: efectivo o transferencia.');
+    const requiereMediosPago = netoAjustado > 0.009;
+    const validacionPago = validarMediosLocal(mediosDespacho, configPagoDespacho);
+    if (requiereMediosPago && !validacionPago.ok) {
+      toast.error(validacionPago.error || 'Complete los medios de pago del dinero que entrega la oficina.');
       return;
     }
-    const esTransferencia = pagoDespacho.metodoPago === 'TRANSFERENCIA';
-    if (esTransferencia) {
-      if (!String(pagoDespacho.numeroComprobante || '').trim()) {
-        toast.error('Ingrese el número de comprobante de la transferencia.');
-        return;
-      }
-      if (!pagoDespacho.imagenComprobante) {
-        toast.error('Suba la foto del comprobante de la transferencia.');
-        return;
-      }
-    }
-    const monto = parseFloat(pagoDespacho.monto);
+    const esTransferencia = requiereMediosPago && pagoDespacho.metodoPago === 'TRANSFERENCIA';
+    const monto = requiereMediosPago ? parseFloat(pagoDespacho.monto) : 0;
     if (!Number.isFinite(monto) || monto < 0) {
       toast.error('Ingrese el monto que entrega la oficina.');
       return;
@@ -415,7 +418,7 @@ export const DespachoViajesPage = () => {
 
     await ejecutarDespacho({
       monto: Math.round((monto + Number.EPSILON) * 100) / 100,
-      metodoPago: pagoDespacho.metodoPago,
+      metodoPago: requiereMediosPago ? pagoDespacho.metodoPago : 'EFECTIVO',
       numeroComprobante: esTransferencia ? String(pagoDespacho.numeroComprobante).trim() : '',
       imagenComprobante: esTransferencia ? pagoDespacho.imagenComprobante : '',
     });
@@ -449,6 +452,17 @@ export const DespachoViajesPage = () => {
       };
       const res = await ViajesService.dispatchTrip(payload);
       if (res.success) {
+        const idDespachoNuevo = res.data?.id_despacho;
+        if (idDespachoNuevo && Number(datosPago.monto) > 0 && mediosDespacho.length > 0 && pagoMultipleHabilitado(configPagoDespacho)) {
+          const pagoRes = await OperacionesService.registrarMediosDespacho({
+            id_despacho: idDespachoNuevo,
+            medios: mediosDespacho.map(limpiarMedio),
+            observacion: 'Pago del dinero entregado en el despacho',
+          });
+          if (!pagoRes.success) {
+            toast.error(`Despacho registrado, pero no se registraron los medios de pago: ${pagoRes.message || 'error desconocido'}`, { duration: 9000 });
+          }
+        }
         setPagoDespacho({ metodoPago: '', monto: '', numeroComprobante: '', imagenComprobante: '' });
         setAjustesDespacho(ajustesIniciales());
         setRetenerTodo(false);
@@ -468,7 +482,6 @@ export const DespachoViajesPage = () => {
         const nombreUsuario = user?.nombre_usuario || user?.nombre || user?.username || '';
         // Se imprime por el id del despacho recién creado: por viaje el PDF
         // podía tomar el despacho de otro turno/oficina y mostrar otro nombre.
-        const idDespachoNuevo = res.data?.id_despacho;
         const pdfParams = idDespachoNuevo
           ? `id_despacho=${idDespachoNuevo}&id_viajes=${tripId}`
           : `id_viajes=${tripId}`;
@@ -906,6 +919,20 @@ export const DespachoViajesPage = () => {
           onNoCumple={handleNoCumple}
           pagoDespacho={pagoDespacho}
           onPagoChange={(cambio) => setPagoDespacho((p) => ({ ...p, ...cambio }))}
+          mediosPago={mediosDespacho}
+          configPagoDespacho={configPagoDespacho}
+          onMediosChange={(lista) => {
+            setMediosDespacho(lista);
+            const totalLista = Math.round(lista.reduce((acc, m) => acc + (Number(m.monto) || 0), 0) * 100) / 100;
+            const transferencia = lista.find((m) => m.tipo === 'TRANSFERENCIA');
+            setPagoDespacho((p) => ({
+              ...p,
+              metodoPago: transferencia ? 'TRANSFERENCIA' : 'EFECTIVO',
+              monto: totalLista.toFixed(2),
+              numeroComprobante: transferencia?.numero_comprobante || '',
+              imagenComprobante: transferencia?.archivo || '',
+            }));
+          }}
           usuarios={usuarios}
           ajustesDespacho={ajustesDespacho}
           onDevolucionChange={(cambio) => setAjustesDespacho((a) => ({

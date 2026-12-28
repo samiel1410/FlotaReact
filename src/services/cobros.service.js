@@ -1,4 +1,5 @@
 import { api } from '../config/axios';
+import { OperacionesService } from './operaciones.service';
 
 class CobrosService {
   // ─── DEUDAS ───────────────────────────────────────────────
@@ -176,34 +177,29 @@ class CobrosService {
 
   // ─── BONOS ────────────────────────────────────────────────
   async cajasDisponiblesBono() {
-    try {
-      const res = await api.get('/bono/cajas-disponibles');
-      return {
-        success: res.data?.success !== false,
-        cajas: res.data?.cajas || [],
-        requiere_seleccion: res.data?.requiere_seleccion === true,
-        message: res.data?.message || ''
-      };
-    } catch (error) {
-      return { success: false, cajas: [], message: error.response?.data?.error || 'No se pudieron verificar las cajas aperturadas' };
-    }
+    const res = await OperacionesService.cajasDisponiblesBono();
+    return {
+      success: res.success !== false,
+      cajas: Array.isArray(res.cajas) ? res.cajas : [],
+      requiere_seleccion: res.requiere_seleccion === true,
+      message: res.message || '',
+    };
   }
 
   async agregarBono(data) {
-    try {
-      const res = await api.post('/bono/agregar', data);
-      return { success: res.data?.success, data: res.data?.data, ticket: res.data?.data?.ticket, message: res.data?.message || res.data?.error, notificacion: res.data?.notificacion };
-    } catch (error) {
-      const payload = error.response?.data || {};
-      const msg = payload.error || payload.message || 'Error al crear bono';
-      return {
-        success: false,
-        message: msg,
-        requiere_caja: payload.requiere_caja === true,
-        requiere_seleccion_caja: payload.requiere_seleccion_caja === true,
-        cajas_disponibles: payload.cajas_disponibles || []
-      };
-    }
+    const payload = { ...data, caja_modulo: data.caja_modulo || data.caja_tipo };
+    const res = await OperacionesService.agregarBono(payload);
+    return {
+      ...res,
+      success: res.success === true,
+      data: res.data,
+      ticket: res.data?.ticket,
+      message: res.message || res.error,
+      notificacion: res.notificacion,
+      requiere_caja: res.requiere_caja === true,
+      requiere_seleccion_caja: res.requiere_seleccion_caja === true,
+      cajas_disponibles: res.cajas_disponibles || [],
+    };
   }
 
   async listarBonos(params = {}) {
@@ -216,12 +212,8 @@ class CobrosService {
   }
 
   async anularBono(data) {
-    try {
-      const res = await api.post('/bono/anular', data);
-      return { success: res.data?.success, message: res.data?.message };
-    } catch (error) {
-      return { success: false, message: error.response?.data?.error || 'Error al anular' };
-    }
+    const res = await OperacionesService.anularBono(data);
+    return { success: res.success === true, message: res.message || res.error, data: res.data };
   }
 
   // ─── REPORTES ─────────────────────────────────────────────

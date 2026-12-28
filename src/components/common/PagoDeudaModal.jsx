@@ -3,39 +3,36 @@ import toast from 'react-hot-toast';
 import Modal from './Modal';
 import AperturaCajaCobrosModal from './AperturaCajaCobrosModal';
 import { dialog } from './dialog/dialog';
-import { cobrosService } from '../../services/cobros.service';
 import { cajaCobrosService } from '../../services/cajaCobros.service';
-import { getFormasPago } from '../../services/formapago.service';
-import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { OperacionesService } from '../../services/operaciones.service';
+import { MediosPagoEditor, limpiarMedio, validarMediosLocal, fmtMoney } from '../operaciones/MediosPagoEditor';
 
-const formatCurrency = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
+const uidLocal = () => `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 /**
- * Registro de un pago de deuda (cuota administrativa, multa, cartera del
- * socio). El pago se guarda en la caja de cobros aperturada para que entre
- * al cuadre/arqueo y se pueda depositar.
+ * Registro de pago de deuda (cuota administrativa, multa, cartera del socio)
+ * con uno o varios medios: efectivo, transferencia/depósito con comprobante o
+ * cheque (banco, número y fecha de cobro). El pago entra a la Caja de Cobros
+ * de la oficina del usuario y puede registrarse en cualquier oficina.
  */
 export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuccess }) => {
-  const saldo = parseFloat(item?.saldo_pendiente ?? item?.valor_original ?? 0);
+  const saldo = parseFloat(item?.saldo_pendiente ?? item?.valor_original ?? item?.monto ?? 0);
+  const docId = Number(item?.id_deuda || item?.id_cobros || 0);
+  const docTipo = docId > 0
+    ? (String(item?.fuente || '').toLowerCase() === 'cobro' || (!item?.id_deuda && item?.id_cobros) ? 'COBRO' : 'DEUDA')
+    : null;
 
-  const [monto, setMonto] = useState(() => String(saldo || ''));
-  const [formasPago, setFormasPago] = useState([]);
-  const [idFormaPago, setIdFormaPago] = useState('');
-  const [numeroCheque, setNumeroCheque] = useState('');
-  const [bancoCheque, setBancoCheque] = useState('');
+  const [medios, setMedios] = useState([]);
   const [observacion, setObservacion] = useState('');
+  const [config, setConfig] = useState({});
   const [caja, setCaja] = useState(null);
   const [cargandoCaja, setCargandoCaja] = useState(true);
   const [showApertura, setShowApertura] = useState(false);
   const [guardando, setGuardando] = useState(false);
-
-  const formaSeleccionada = useMemo(
-    () => formasPago.find((f) => String(f.id_forma_pago) === String(idFormaPago)) || null,
-    [formasPago, idFormaPago]
-  );
-  const esCheque = Number(formaSeleccionada?.tipo_forma_pago) === 3;
+  const [idempotencia] = useState(() => `pago-${uidLocal()}`);
 
   const cargarCaja = useCallback(async () => {
+    setCargandoCaja(true);
     try {
       const res = await cajaCobrosService.validarCaja();
       setCaja(res.success && res.data?.id_caja ? res.data : null);
@@ -48,84 +45,54 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
 
   useEffect(() => {
     cargarCaja();
-    getFormasPago({ limit: 100 })
-      .then((res) => {
-        const lista = (res?.data || []).filter(
-          (f) => Number(f.estado_forma_pago_cuenta) === 1
-        );
-        setFormasPago(lista);
-        const efectivo = lista.find((f) => Number(f.tipo_forma_pago) === 2) || lista[0];
-        if (efectivo) setIdFormaPago(String(efectivo.id_forma_pago));
-      })
-      .catch(() => toast.error('No se pudieron cargar las formas de pago'));
+    OperacionesService.getConfiguracion().then((res) => {
+      if (res.success) setConfig(res.data || {});
+    });
   }, [cargarCaja]);
+
+  const validacion = useMemo(() => validarMediosLocal(medios, config), [medios, config]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const valor = parseFloat(monto);
-    if (!valor || valor <= 0) {
-      toast.error('Ingrese un monto válido a pagar');
+    if (!docTipo || !docId) {
+      toast.error('Este registro no tiene una deuda o cobro válido para pagar.');
       return;
     }
-    if (valor > saldo) {
-      toast.error('El monto no puede superar el saldo pendiente');
+    if (!validacion.ok) {
+      toast.error(validacion.error || 'Revise los medios de pago');
       return;
     }
-    if (!idFormaPago) {
-      toast.error('Seleccione la forma de pago');
+    if (saldo > 0 && validacion.total > saldo + 0.009) {
+      toast.error(`El total (${fmtMoney(validacion.total)}) no puede superar el saldo pendiente (${fmtMoney(saldo)})`);
       return;
     }
     if (!caja?.id_caja) {
       toast.error('Abra una caja de cobros antes de registrar el pago');
       return;
     }
-    if (esCheque && !numeroCheque.trim()) {
-      toast.error('Ingrese el número de cheque');
-      return;
-    }
-
-    const partes = [];
-    if (observacion.trim()) partes.push(observacion.trim());
-    if (esCheque) {
-      partes.push(`Cheque N° ${numeroCheque.trim()}`);
-      if (bancoCheque.trim()) partes.push(`Banco ${bancoCheque.trim()}`);
-    }
-
     setGuardando(true);
     try {
-      const res = await cobrosService.pagarDeuda({
-        id_deuda: item.id_deuda,
-        monto: valor,
-        observacion: partes.join(' | '),
-        fuente: item.fuente || 'deuda',
-        forma_pago: Number(idFormaPago),
-        id_caja: caja.id_caja
+      const res = await OperacionesService.registrarPagoObligaciones({
+        documentos: [{ tipo: docTipo, id: docId, monto: validacion.total }],
+        medios: medios.map(limpiarMedio),
+        id_caja: caja.id_caja,
+        observacion: observacion.trim(),
+        idempotency_key: idempotencia,
       });
-
       if (!res.success) {
         toast.error(res.message || 'Error al registrar el pago');
-        if (res.requiere_caja) cargarCaja();
+        if (/caja/i.test(res.message || '')) cargarCaja();
         return;
       }
-
-      const comp = res.data?.comprobante;
-      if (comp?.numero_comprobante) {
-        const r = await dialog.fire({
-          title: 'Pago registrado',
-          html: `Se generó el comprobante <b>N° ${comp.numero_comprobante}</b> por <b>${formatCurrency(res.data.monto_pagado)}</b> en la caja <b>#${caja.id_caja}</b>.`,
-          icon: 'success',
-          showCancelButton: true,
-          confirmButtonText: 'Imprimir comprobante',
-          cancelButtonText: 'Cerrar',
-          confirmButtonColor: '#059669'
-        });
-        if (r.isConfirmed) {
-          window.open(buildPdfUrl(`/php/cobros/imprimirComprobanteCobro.php?numero_comprobante=${comp.numero_comprobante}`), '_blank');
-        }
-      } else {
-        toast.success('Pago registrado correctamente');
-      }
-
+      const data = res.data || {};
+      await dialog.fire({
+        title: 'Pago registrado',
+        html: `Recibo <b>N° ${data.numero_recibo || data.id_pago || ''}</b> por <b>${fmtMoney(data.monto_total || validacion.total)}</b>.<br/>
+               Medios: ${(data.medios || []).map((m) => `${m.tipo} ${fmtMoney(m.monto)}${m.numero_comprobante ? ` (${m.numero_comprobante})` : ''}`).join(' + ')}`,
+        icon: 'success',
+        confirmButtonText: 'Aceptar',
+        confirmButtonColor: '#059669',
+      });
       onSuccess?.();
       onClose?.();
     } catch {
@@ -137,7 +104,7 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
 
   return (
     <>
-      <Modal isOpen={true} onClose={onClose} title={titulo} width="max-w-lg">
+      <Modal isOpen={true} onClose={onClose} title={titulo} width="max-w-2xl">
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-1 text-xs">
             {item?.socio_nombre && (
@@ -149,7 +116,7 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
             {item?.concepto && (
               <p className="text-slate-500">Concepto: <b className="text-slate-800">{item.concepto}</b></p>
             )}
-            <p className="text-slate-500">Saldo pendiente: <b className="text-rose-600 font-mono font-black">{formatCurrency(saldo)}</b></p>
+            <p className="text-slate-500">Saldo pendiente: <b className="text-rose-600 font-mono font-black">{fmtMoney(saldo)}</b></p>
           </div>
 
           <div className={`rounded-xl border p-3 text-xs flex items-center justify-between gap-3 ${
@@ -163,7 +130,7 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
                 ? 'Verificando caja...'
                 : caja?.id_caja
                   ? `Caja de cobros abierta #${caja.id_caja}`
-                  : 'No hay caja de cobros aperturada'}
+                  : 'No hay caja de cobros aperturada en su oficina'}
             </span>
             {!cargandoCaja && !caja?.id_caja && (
               <button
@@ -176,66 +143,19 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Monto a pagar ($) <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                max={saldo}
-                value={monto}
-                onChange={(e) => setMonto(e.target.value)}
-                required
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-black font-mono text-emerald-700"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Forma de pago <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={idFormaPago}
-                onChange={(e) => setIdFormaPago(e.target.value)}
-                required
-                className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700 font-semibold"
-              >
-                <option value="">Seleccionar</option>
-                {formasPago.map((f) => (
-                  <option key={f.id_forma_pago} value={f.id_forma_pago}>{f.nombre_forma_pago}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {esCheque && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  N° de cheque <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={numeroCheque}
-                  onChange={(e) => setNumeroCheque(e.target.value)}
-                  required
-                  placeholder="Ej: 0012345"
-                  className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Banco</label>
-                <input
-                  type="text"
-                  value={bancoCheque}
-                  onChange={(e) => setBancoCheque(e.target.value)}
-                  placeholder="Ej: Pichincha"
-                  className="w-full h-10 px-3 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700"
-                />
-              </div>
-            </div>
+          <MediosPagoEditor
+            medios={medios}
+            onChange={setMedios}
+            config={config}
+            disabled={guardando}
+            montoInicial={saldo > 0 ? saldo.toFixed(2) : ''}
+            titulo="Forma de pago (puede combinar medios)"
+            mostrarObservacion
+          />
+          {saldo > 0 && validacion.ok && validacion.total < saldo - 0.009 && (
+            <p className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              <i className="fas fa-circle-info mr-1" />Es un abono parcial de {fmtMoney(validacion.total)}; el saldo restante será {fmtMoney(saldo - validacion.total)}.
+            </p>
           )}
 
           <div>
@@ -244,7 +164,7 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
               rows={2}
               value={observacion}
               onChange={(e) => setObservacion(e.target.value)}
-              placeholder="Ej: pago en ventanilla, transferencia..."
+              placeholder="Ej: pago en ventanilla, abono de cuota..."
               className="w-full p-2.5 text-xs bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-slate-700"
             />
           </div>
@@ -254,17 +174,17 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
               type="button"
               onClick={onClose}
               disabled={guardando}
-              className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all disabled:opacity-50"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              disabled={guardando || !monto || !caja?.id_caja}
+              disabled={guardando || !validacion.ok || !caja?.id_caja}
               className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl disabled:opacity-50 transition-all shadow-sm flex items-center gap-1.5"
             >
               {guardando ? <i className="fas fa-spinner fa-spin" /> : <i className="fas fa-check" />}
-              <span>{guardando ? 'Procesando...' : 'Confirmar pago'}</span>
+              <span>{guardando ? 'Procesando...' : `Confirmar pago ${validacion.ok ? fmtMoney(validacion.total) : ''}`}</span>
             </button>
           </div>
         </form>
@@ -275,7 +195,6 @@ export const PagoDeudaModal = ({ item, titulo = 'Registrar pago', onClose, onSuc
         onClose={() => setShowApertura(false)}
         onSuccess={() => {
           setShowApertura(false);
-          setCargandoCaja(true);
           cargarCaja();
         }}
       />

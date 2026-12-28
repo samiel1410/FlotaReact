@@ -71,7 +71,7 @@ export const AnulacionBoleteriaPage = () => {
         Swal.fire('Error', res.data?.message || res.data?.msg || 'No se pudo registrar la solicitud', 'error');
       }
     } catch (err) {
-      Swal.fire('Error', 'Error al anular la factura', 'error');
+      Swal.fire('Error', err?.response?.data?.message || err?.response?.data?.mensaje || 'Error al anular la factura', 'error');
     }
   };
 

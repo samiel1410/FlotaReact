@@ -56,6 +56,8 @@ import {
   obtenerHoraLimiteVenta
 } from './utils/boletoUtils';
 import { imprimirBoletoDirectoQZ, imprimirPdfDirecto } from './utils/boletoImpresion';
+import { OperacionesService } from '../../services/operaciones.service';
+import { MediosPagoEditor, limpiarMedio, validarMediosLocal, pagoMultipleHabilitado } from '../../components/operaciones/MediosPagoEditor';
 import './NuevoBoletoPage.css';
 
 const extractSucursalId = (val) => {
@@ -114,6 +116,8 @@ export const NuevoBoletoPage = () => {
   const [totalVenta, setTotalVenta] = useState(0);
   const [alimentoInfo, setAlimentoInfo] = useState(null);
   const [totalRecaudado, setTotalRecaudado] = useState(0);
+  const [mediosPago, setMediosPago] = useState([]);
+  const [configPago, setConfigPago] = useState({ pago_multiple_habilitado: 1, transferencia_comprobante_obligatorio: 1 });
   const [copiasBoletos, setCopiasBoletos] = useState(1);
   const [metodoImpresion, setMetodoImpresion] = useState('manual');
   const [printerBoletos, setPrinterBoletos] = useState('');
@@ -138,6 +142,14 @@ export const NuevoBoletoPage = () => {
   const [usarCorreoGenerico, setUsarCorreoGenerico] = useState(false);
   const [refreshAsientosKey, setRefreshAsientosKey] = useState(0);
   const [asientosPendientes, setAsientosPendientes] = useState({});
+
+  useEffect(() => {
+    let activo = true;
+    OperacionesService.getConfiguracion()
+      .then((res) => { if (activo && res.success && res.data) setConfigPago(res.data); })
+      .catch(() => {});
+    return () => { activo = false; };
+  }, []);
 
   // Heartbeat y temporizador
   const lastRealActionRef = useRef(null);
@@ -324,7 +336,17 @@ export const NuevoBoletoPage = () => {
   useEffect(() => {
     if (!horaViaje) { setTiempoRestante(null); return; }
     const calcular = () => {
-      const viajeSeleccionado = viajesDisponibles.find(v => String(v.id_viajes) === String(formData.idViaje));
+      if (esReserva) {
+      // Las reservas no cobran en este momento.
+    } else {
+      const validacionPago = validarMediosLocal(mediosPago, configPago, { montoEsperado: totalVenta });
+      if (!validacionPago.ok) {
+        toast.error(validacionPago.error || 'Complete los medios de pago para cobrar el boleto.', { duration: 5000 });
+        return;
+      }
+    }
+
+    const viajeSeleccionado = viajesDisponibles.find(v => String(v.id_viajes) === String(formData.idViaje));
       const salida = obtenerSalidaEfectiva(viajeSeleccionado, formData.fechaViaje);
       if (!salida) {
         setTiempoRestante(null);
@@ -1307,6 +1329,7 @@ export const NuevoBoletoPage = () => {
     setPrecioUnitario(0);
     setEsReserva(false);
     setTotalVenta(0);
+    setMediosPago([]);
     setAlimentoInfo(null);
     setDiscoBus('');
     setIdBus('');
@@ -1345,6 +1368,7 @@ export const NuevoBoletoPage = () => {
     }));
     setEsReserva(false);
     setTotalVenta(0);
+    setMediosPago([]);
     marcarActividadReal();
     // Recarga la ocupación del mismo viaje/tramo sin perder la selección.
     setRefreshAsientosKey(k => k + 1);
@@ -1529,6 +1553,15 @@ export const NuevoBoletoPage = () => {
   };
 
   const ejecutarGuardar = async () => {
+    const cobrarConMedios = !esReserva && pagoMultipleHabilitado(configPago);
+    const mediosLimpios = mediosPago.map(limpiarMedio);
+    if (cobrarConMedios) {
+      const pre = await OperacionesService.prevalidarMedios(mediosLimpios);
+      if (!pre.success) {
+        toast.error(pre.message || 'Los medios de pago no son válidos.');
+        return;
+      }
+    }
     setIsSubmitting(true);
     try {
       const usuarioVenta = getSessionUser();
@@ -1596,6 +1629,22 @@ export const NuevoBoletoPage = () => {
 
       if (response.success) {
         const idBoleto = response.id_boleto;
+        if (!esReserva && cobrarConMedios && idBoleto) {
+          const pagoRes = await OperacionesService.registrarPagoBoleto({
+            id_boleto: idBoleto,
+            medios: mediosLimpios,
+            observacion: 'Pago registrado en boletería',
+          });
+          if (!pagoRes.success) {
+            await Swal.fire({
+              icon: 'error',
+              title: 'Boleto emitido, pero no se registró el pago',
+              html: `<div style="text-align:left;font-size:13px">El boleto <b>#${idBoleto}</b> fue emitido, pero el registro de los medios de pago falló:<br/><br/><b style="color:#b91c1c">${pagoRes.message || 'Error desconocido'}</b><br/><br/>Comuníquese con caja/administración para regularizar el comprobante antes de cerrar el turno.</div>`,
+              confirmButtonText: 'Entendido',
+              confirmButtonColor: '#dc2626',
+            });
+          }
+        }
         toast.success(esReserva ? 'Boleto(s) reservado(s) correctamente' : 'Boleto(s) generado(s) correctamente');
 
         // El correo/celular capturados en la venta deben quedar en el
@@ -2127,6 +2176,23 @@ export const NuevoBoletoPage = () => {
               onPrecioChange={handlePrecioChange}
               compact={true}
             />
+
+            {!esReserva && totalVenta > 0 && (
+              <div style={{ marginTop: 8 }}>
+                <MediosPagoEditor
+                  key={`medios-boleto-${totalVenta}`}
+                  medios={mediosPago}
+                  onChange={setMediosPago}
+                  config={configPago}
+                  disabled={isSubmitting}
+                  montoEsperado={totalVenta}
+                  montoInicial={totalVenta.toFixed(2)}
+                  titulo="Medios de pago del boleto"
+                  permitirTransferencia={pagoMultipleHabilitado(configPago)}
+                  permitirCheque={pagoMultipleHabilitado(configPago)}
+                />
+              </div>
+            )}
           </div>
 
           {/* COLUMNA DERECHA: Visualizador del Bus */}

@@ -70,6 +70,14 @@ const CierreCobrosPage = lazy(() => import('./pages/CierreCobros/CierreCobrosPag
 const FacturasPage = lazy(() => import('./pages/Facturas/FacturasPage').then(m => ({ default: m.FacturasPage })));
 const CierreViajesPage = lazy(() => import('./pages/ReportesBoleteria/CierreViajesPage').then(m => ({ default: m.CierreViajesPage })));
 const NotificacionesPage = lazy(() => import('./pages/Notificaciones/NotificacionesPage').then(m => ({ default: m.NotificacionesPage })));
+const ConfiguracionOperativaPage = lazy(() => import('./pages/ConfiguracionOperativa/ConfiguracionOperativaPage').then(m => ({ default: m.ConfiguracionOperativaPage })));
+const ConveniosPagoPage = lazy(() => import('./pages/ConveniosPago/ConveniosPagoPage').then(m => ({ default: m.ConveniosPagoPage })));
+const CarteraChequesPage = lazy(() => import('./pages/CarteraCheques/CarteraChequesPage').then(m => ({ default: m.CarteraChequesPage })));
+const RedespachoPage = lazy(() => import('./pages/Redespacho/RedespachoPage').then(m => ({ default: m.RedespachoPage })));
+const TableroTurnosPage = lazy(() => import('./pages/TableroTurnos/TableroTurnosPage').then(m => ({ default: m.TableroTurnosPage })));
+const ReporteViajesDespachadosPage = lazy(() => import('./pages/ReporteViajesDespachados/ReporteViajesDespachadosPage').then(m => ({ default: m.ReporteViajesDespachadosPage })));
+const SaldosFavorPage = lazy(() => import('./pages/SaldosFavor/SaldosFavorPage').then(m => ({ default: m.SaldosFavorPage })));
+const ResumenCajaPage = lazy(() => import('./pages/ResumenCaja/ResumenCajaPage').then(m => ({ default: m.ResumenCajaPage })));
 const DestinoPage = lazy(() => import('./pages/Destino/DestinoPage'));
 
 // Componente Wrapper para rutas protegidas
@@ -183,6 +191,14 @@ function App() {
           <Route path="reportes" element={<ReportesPage />} />
           <Route path="auditoria" element={<AuditoriaPage />} />
           <Route path="configuracion" element={<ConfiguracionPage />} />
+          <Route path="configuracion-operativa" element={<ConfiguracionOperativaPage />} />
+          <Route path="convenios-pago" element={<ConveniosPagoPage />} />
+          <Route path="cartera-cheques" element={<CarteraChequesPage />} />
+          <Route path="saldos-favor" element={<SaldosFavorPage />} />
+          <Route path="resumen-caja-medios" element={<ResumenCajaPage />} />
+          <Route path="redespacho" element={<RedespachoPage />} />
+          <Route path="tablero-turnos" element={<TableroTurnosPage />} />
+          <Route path="reportes-viajes-despachados" element={<ReporteViajesDespachadosPage />} />
           <Route path="aprobaciones" element={<DynamicPage key="aprobaciones" configKey="aprobaciones" />} />
           <Route path="notificaciones" element={<NotificacionesPage />} />
 

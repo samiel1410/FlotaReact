@@ -512,7 +512,7 @@ const TABS = [
       const res = await api.post('/boleteria/anularboletostodas', {
         motivoAnulacion: motivo,
       });
-      return res.data?.success;
+      return res.data;
     },
     anularSeleccionadas: async (seleccionados, motivo) => {
       const claves = seleccionados
@@ -523,19 +523,32 @@ const TABS = [
         claves,
         motivoAnulacion: motivo,
       });
-      return res.data?.success;
+      return res.data;
     },
     cancelarAnulacion: async (row, motivo) => {
       const res = await api.post('/boleteria/cancelarAnulacion', {
         id_anular_bolteria: row.id_anular_bolteria,
         motivoAnulacion: motivo,
       });
-      return res.data?.success;
+      return res.data;
     },
   },
 ];
 
 // ─────────────── Componente Tab interno ───────────────
+const normalizarResultado = (resultado) => {
+  if (resultado && typeof resultado === 'object') {
+    return { ok: Boolean(resultado.success), message: resultado.message || resultado.mensaje || '' };
+  }
+  return { ok: Boolean(resultado), message: '' };
+};
+
+const mensajeErrorRespuesta = (error, porDefecto) => {
+  const data = error?.response?.data;
+  if (typeof data === 'string' && data.trim()) return data.trim();
+  return data?.message || data?.mensaje || data?.error || error?.message || porDefecto;
+};
+
 const TabContent = ({ tab, puedeAprobar }) => {
   const [filters, setFilters] = useState({});
   const [selected, setSelected] = useState(new Set());
@@ -594,15 +607,15 @@ const TabContent = ({ tab, puedeAprobar }) => {
     );
     if (!result.isConfirmed || !result.value) return;
     try {
-      const ok = await tab.anularTodas(result.value);
+      const { ok, message } = normalizarResultado(await tab.anularTodas(result.value));
       if (ok) {
-        Swal.fire('Éxito', `${tab.label} procesados correctamente`, 'success');
+        Swal.fire('Éxito', message || `${tab.label} procesados correctamente`, 'success');
         handleClear();
       } else {
-        Swal.fire('Error', 'No se pudieron procesar', 'error');
+        Swal.fire('Error', message || 'No se pudieron procesar', 'error');
       }
-    } catch {
-      Swal.fire('Error', 'Error al procesar', 'error');
+    } catch (error) {
+      Swal.fire('Error', mensajeErrorRespuesta(error, 'Error al procesar'), 'error');
     }
   };
 
@@ -622,15 +635,15 @@ const TabContent = ({ tab, puedeAprobar }) => {
     );
     if (!result.isConfirmed || !result.value) return;
     try {
-      const ok = await tab.anularSeleccionadas(seleccionados, result.value);
+      const { ok, message } = normalizarResultado(await tab.anularSeleccionadas(seleccionados, result.value));
       if (ok) {
-        Swal.fire('Éxito', `${tab.label} procesados correctamente`, 'success');
+        Swal.fire('Éxito', message || `${tab.label} procesados correctamente`, 'success');
         handleClear();
       } else {
-        Swal.fire('Error', 'No se pudieron procesar', 'error');
+        Swal.fire('Error', message || 'No se pudieron procesar', 'error');
       }
-    } catch {
-      Swal.fire('Error', 'Error al procesar', 'error');
+    } catch (error) {
+      Swal.fire('Error', mensajeErrorRespuesta(error, 'Error al procesar'), 'error');
     }
   };
 
@@ -642,15 +655,15 @@ const TabContent = ({ tab, puedeAprobar }) => {
     );
     if (!motivo) return;
     try {
-      const ok = await tab.cancelarAnulacion(row, motivo);
+      const { ok, message } = normalizarResultado(await tab.cancelarAnulacion(row, motivo));
       if (ok) {
-        Swal.fire('Éxito', 'Anulación cancelada correctamente', 'success');
+        Swal.fire('Éxito', message || 'Anulación cancelada correctamente', 'success');
         handleClear();
       } else {
-        Swal.fire('Error', 'No se pudo cancelar la anulación', 'error');
+        Swal.fire('Error', message || 'No se pudo cancelar la anulación', 'error');
       }
-    } catch {
-      Swal.fire('Error', 'Error al cancelar anulación', 'error');
+    } catch (error) {
+      Swal.fire('Error', mensajeErrorRespuesta(error, 'Error al cancelar anulación'), 'error');
     }
   };
 

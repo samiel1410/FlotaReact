@@ -6,6 +6,8 @@ import { CobrosCuotasPanel } from './components/CobrosCuotasPanel';
 import { BuserosRetencionPanel } from './components/BuserosRetencionPanel';
 import { RutasRetencionPanel } from './components/RutasRetencionPanel';
 import { SucursalPorcentajePanel } from './components/SucursalPorcentajePanel';
+import { RetencionTotalPanel } from './components/RetencionTotalPanel';
+import { RetencionesFrecuenciaModal } from '../Agencias/components/RetencionesFrecuenciaModal';
 
 const LS_SUCURSAL = 'flota.retencionesConfig.sucursal';
 
@@ -27,6 +29,18 @@ const TABS = [
     icon: 'fas fa-route',
     title: 'Viajes y Rutas',
     descripcion: 'Tipos de cobro por ruta u hora',
+  },
+  {
+    id: 'frecuencia',
+    icon: 'fas fa-clock',
+    title: 'Por frecuencia',
+    descripcion: 'Retención por ruta y horario',
+  },
+  {
+    id: 'total',
+    icon: 'fas fa-lock',
+    title: 'Retención total',
+    descripcion: 'Regla permanente 100%',
   },
 ];
 
@@ -211,7 +225,7 @@ export const ConfiguracionRetencionesPage = () => {
       ) : (
         <>
           <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
               {TABS.map((item) => {
                 const activo = tab === item.id;
                 return (
@@ -245,6 +259,23 @@ export const ConfiguracionRetencionesPage = () => {
               })}
             </div>
           </div>
+
+          {tab === 'total' && (
+            <RetencionTotalPanel />
+          )}
+
+          {tab === 'frecuencia' && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+              <RetencionesFrecuenciaModal
+                initialData={{
+                  id_sucursal: idSucursal,
+                  nombre_sucursal: sucursalSeleccionada?.nombre_sucursal,
+                  porcentaje_retencion: porcentajeGuardado,
+                }}
+                onClose={() => {}}
+              />
+            </div>
+          )}
 
           {tab === 'rutas' && config && !habilitado && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5">

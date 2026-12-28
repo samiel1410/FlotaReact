@@ -188,8 +188,8 @@ export const BoleteriaPage = () => {
       } else {
         toast.error(res.message || 'Error al solicitar la anulación');
       }
-    } catch {
-      toast.error('Error al conectar con el servidor');
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.response?.data?.mensaje || 'Error al conectar con el servidor');
     }
   };
 
