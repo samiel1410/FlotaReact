@@ -502,7 +502,7 @@ try {
         $guias, $guiasPorCobrar, $otrasGuias, $entregadasOficina, $entregadasOtrasOficinas
     ]));
     $datosHash = md5(json_encode([
-        'render-v9', $firmaGuias,
+        'render-v10', $firmaGuias,
         $id_caja, $total_apertura, $cierre_total_caja, $fecha_hora_cierre, $estado_cuadre, $saldo,
         $total_cobrado, $total_por_cobrar, $total_egresos, $total_ingresos, $total_cantidad,
         $total_por_cobrar_oficina, count($guias), count($otrasGuias), count($entregadasOficina),
