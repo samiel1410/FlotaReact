@@ -34,11 +34,14 @@ if (!defined('PHP_AUTH_LOADED')) {
         if (!$explicit) $explicit = getenv('PHP_SECRETS_FILE');
         if ($explicit) {
             $files[] = $explicit;
-        } else {
-            // Compatibilidad con el despliegue existente (Back/.env hermano).
-            $files[] = dirname(__DIR__, 2) . '/BackDescomprimido/.env';
-            $files[] = dirname(__DIR__, 2) . '/Back/.env';
         }
+        // Rutas automáticas fuera de los webroots de los dominios. En Plesk,
+        // dirname(__DIR__, 2) es /var/www/vhosts/<suscripción>.
+        $vhostRoot = dirname(__DIR__, 2);
+        $files[] = $vhostRoot . '/php-secrets.env';
+        // Compatibilidad con el despliegue existente (BackDescomprimido/.env hermano).
+        $files[] = $vhostRoot . '/BackDescomprimido/.env';
+        $files[] = $vhostRoot . '/Back/.env';
 
         foreach ($files as $file) {
             if (!$file || !is_file($file) || !is_readable($file)) continue;
