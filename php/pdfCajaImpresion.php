@@ -536,7 +536,9 @@ try {
 
     // Alto ajustado al contenido real: evita páginas largas con espacio en
     // blanco (se ven cortadas dentro del iframe de impresión rápida).
-    $altoEstimado = 108
+    // Margen de seguridad para que el pie de impresión no salte a una segunda
+    // página cuando la caja tiene pocos movimientos.
+    $altoEstimado = 126
         + (count($guias) * 3.7)
         + ($hayPendientesAnular ? 4 : 0)
         + (count($guiasPorCobrar) > 0 ? 19 + (count($guiasPorCobrar) * 3.7) : 0)
