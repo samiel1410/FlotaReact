@@ -35,13 +35,20 @@ if (!defined('PHP_AUTH_LOADED')) {
         if ($explicit) {
             $files[] = $explicit;
         }
-        // Rutas automáticas fuera de los webroots de los dominios. En Plesk,
-        // dirname(__DIR__, 2) es /var/www/vhosts/<suscripción>.
-        $vhostRoot = dirname(__DIR__, 2);
-        $files[] = $vhostRoot . '/php-secrets.env';
+        // Rutas automáticas fuera de los webroots de los dominios. En Plesk
+        // el código puede estar en <vhost>/<dominio>/php o en
+        // <vhost>/<dominio>/dist/php; se cubren ambos niveles.
+        $bases = [dirname(__DIR__, 2)];
+        $otraBase = dirname(__DIR__, 3);
+        if ($otraBase && $otraBase !== $bases[0]) $bases[] = $otraBase;
+        foreach ($bases as $base) {
+            $files[] = $base . '/php-secrets.env';
+        }
         // Compatibilidad con el despliegue existente (BackDescomprimido/.env hermano).
-        $files[] = $vhostRoot . '/BackDescomprimido/.env';
-        $files[] = $vhostRoot . '/Back/.env';
+        foreach ($bases as $base) {
+            $files[] = $base . '/BackDescomprimido/.env';
+            $files[] = $base . '/Back/.env';
+        }
 
         foreach ($files as $file) {
             if (!$file || !is_file($file) || !is_readable($file)) continue;
