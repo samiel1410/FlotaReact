@@ -33,10 +33,10 @@ try {
         cb.estado_solicitud, cb.id_caja_boleteria as id_caja, cb.fecha_caja,
         cb.apertura_total_caja, cb.cierre_total_caja, cb.id_fksucursal_caja,
         cb.estado_caja, cb.cuadre_caja,
-        CONCAT(u.nombre_usuario, ' ', u.apellido_usuario) as usuario,
+        COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.nombre_usuario, ''), ' ', COALESCE(u.apellido_usuario, ''))), ''), CONCAT('Usuario #', cb.id_fkusuario_caja)) as usuario,
         cb.fecha_hora_cierre, cb.id_fkusuario_caja 
     FROM caja_boleteria cb
-    INNER JOIN usuario u ON cb.id_fkusuario_caja = u.id_usuario
+    LEFT JOIN usuario u ON cb.id_fkusuario_caja = u.id_usuario
     LEFT JOIN sucursal2 suc ON cb.id_fksucursal_caja = suc.suc_codigo_sucursal
     WHERE cb.id_caja_boleteria = $id_caja LIMIT 1";
 
@@ -51,7 +51,7 @@ try {
     $total_apertura = (float)$vals_caja['apertura_total_caja'];
     $fecha_hora_cierre = textoFechaHoraCierreCaja($vals_caja['fecha_hora_cierre'] ?? null, $vals_caja['estado_caja'] ?? null);
     $cierre_total_caja = (float)$vals_caja['cierre_total_caja'];
-    $usuario = $vals_caja['usuario'] ?? 'OFICINISTA';
+    $usuario = trim((string)($vals_caja['usuario'] ?? '')) ?: 'OFICINISTA';
 
     
 

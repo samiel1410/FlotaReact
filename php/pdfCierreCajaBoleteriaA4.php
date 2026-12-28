@@ -82,10 +82,10 @@ try {
     $sqlCaja = "SELECT cb.id_caja_boleteria AS id_caja, cb.fecha_caja, cb.fecha_hora_cierre,
                        cb.apertura_total_caja, cb.cierre_total_caja, cb.estado_caja, cb.cuadre_caja,
                        cb.id_fksucursal_caja, cb.id_fkusuario_caja,
-                       CONCAT(u.nombre_usuario, ' ', u.apellido_usuario) AS oficinista,
+                       COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.nombre_usuario, ''), ' ', COALESCE(u.apellido_usuario, ''))), ''), CONCAT('Usuario #', cb.id_fkusuario_caja)) AS oficinista,
                        s.nombre_sucursal
                 FROM caja_boleteria cb
-                INNER JOIN usuario u ON u.id_usuario = cb.id_fkusuario_caja
+                LEFT JOIN usuario u ON u.id_usuario = cb.id_fkusuario_caja
                 LEFT JOIN sucursal2 s ON (s.suc_codigo_sucursal = cb.id_fksucursal_caja OR s.id_sucursal = cb.id_fksucursal_caja)
                 WHERE cb.id_caja_boleteria = $id_caja LIMIT 1";
     $recCaja = mysqli_query($conn, $sqlCaja) or die(mysqli_error($conn));
@@ -110,7 +110,7 @@ try {
             ? date('Y-m-d H:i:s', $ts_cierre)
             : date('Y-m-d 23:59:59', strtotime($caja['fecha_caja'] ?: 'now'));
     }
-    $oficinista      = $caja['oficinista'] ?? 'OFICINISTA';
+    $oficinista      = trim((string)($caja['oficinista'] ?? '')) ?: 'OFICINISTA';
     $nombre_sucursal = $caja['nombre_sucursal'] ?? '';
     $fecha_apertura  = $caja['fecha_caja'] ? date('Y-m-d H:i', strtotime($caja['fecha_caja'])) : '';
     $fecha_cierre    = textoFechaHoraCierreCaja($caja['fecha_hora_cierre'] ?? null, $caja['estado_caja'] ?? null, 'Y-m-d H:i');

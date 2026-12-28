@@ -42,14 +42,14 @@ try {
     $razon_social = $vals_empresa['razon_social_empresa'] ?? 'FLOTA PELLILEO';
 
     // Obtener información de la caja y usuario
-    $sqlCaja = "SELECT c.id_caja_boleteria as id_caja, c.fecha_caja, CONCAT(u.nombre_usuario, ' ', u.apellido_usuario) as cajero,
+    $sqlCaja = "SELECT c.id_caja_boleteria as id_caja, c.fecha_caja, COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.nombre_usuario, ''), ' ', COALESCE(u.apellido_usuario, ''))), ''), CONCAT('Usuario #', c.id_fkusuario_caja)) as cajero,
                 c.apertura_100_caja, c.apertura_50_caja, c.apertura_20_caja, c.apertura_10_caja, c.apertura_5_caja, c.apertura_1_caja, 
                 c.apertura_moneda_caja, c.apertura_moneda_50_caja, c.apertura_moneda_25_caja, c.apertura_moneda_10_caja, c.apertura_moneda_5_caja, c.apertura_moneda_1_caja, c.apertura_total_caja, 
                 c.cierre_100_caja, c.cierre_50_caja, c.cierre_20_caja, c.cierre_10_caja, c.cierre_5_caja, c.cierre_1_caja, 
                 c.cierre_moneda_caja, c.cierre_moneda_50_caja, c.cierre_moneda_25_caja, c.cierre_moneda_10_caja, c.cierre_moneda_5_caja, c.cierre_moneda_1_caja, c.cierre_total_caja, 
                 c.sucursal_caja, c.punto_emision_caja, c.id_fksucursal_caja, c.id_fkusuario_caja, c.estado_caja, c.cuadre_caja, c.fecha_hora_cierre, c.tipo_registro_caja, c.configuracion_reporte_caja, c.logs_edicion_caja, c.estado_arqueo_caja, c.total_estado_arqueo 
                 FROM caja_boleteria c
-                JOIN usuario u ON c.id_fkusuario_caja = u.id_usuario 
+                LEFT JOIN usuario u ON c.id_fkusuario_caja = u.id_usuario 
                 WHERE c.id_caja_boleteria = $id_caja LIMIT 1";
 
     $resultCaja = mysqli_query($conn, $sqlCaja) or die(mysqli_error($conn));
@@ -61,7 +61,7 @@ try {
     $caja = mysqli_fetch_assoc($resultCaja);
 
     $fecha_caja = date('Y-m-d H:i:s', strtotime($caja['fecha_caja']));
-    $cajero = $caja['cajero'];
+    $cajero = trim((string)($caja['cajero'] ?? '')) ?: 'OFICINISTA';
     $fecha_hora_cierre = !empty($caja['fecha_hora_cierre']) ? date('Y-m-d H:i:s', strtotime($caja['fecha_hora_cierre'])) : '';
 
     // APERTURA

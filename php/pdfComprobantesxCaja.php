@@ -26,16 +26,16 @@ try {
     $rsCaja = mysqli_query($conn, "
         SELECT c.id_caja, c.fecha_caja, c.apertura_total_caja, c.cierre_total_caja,
                c.estado_caja, c.cuadre_caja, c.fecha_hora_cierre,
-               CONCAT(u.nombre_usuario,' ',u.apellido_usuario) as usuario,
+               COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.nombre_usuario, ''), ' ', COALESCE(u.apellido_usuario, ''))), ''), CONCAT('Usuario #', c.id_fkusuario_caja)) as usuario,
                s.nombre_sucursal
         FROM caja c
-        JOIN usuario u ON c.id_fkusuario_caja = u.id_usuario
-        JOIN sucursal2 s ON c.id_fksucursal_caja = s.suc_codigo_sucursal
+        LEFT JOIN usuario u ON c.id_fkusuario_caja = u.id_usuario
+        LEFT JOIN sucursal2 s ON c.id_fksucursal_caja = s.suc_codigo_sucursal
         WHERE c.id_caja = $idcaja
     ") or die(mysqli_error($conn));
     $caja = mysqli_fetch_array($rsCaja);
-    $oficinista   = $caja['usuario'] ?? '';
-    $sucursal     = $caja['nombre_sucursal'] ?? '';
+    $oficinista   = trim((string)($caja['usuario'] ?? '')) ?: 'OFICINISTA';
+    $sucursal     = (string)($caja['nombre_sucursal'] ?? '');
     $fecha_caja   = $caja['fecha_caja'] ?? '';
     $total_apertura = $caja['apertura_total_caja'] ?? 0;
     $total_cierre   = $caja['cierre_total_caja'] ?? 0;

@@ -62,11 +62,11 @@ try {
     // ─── CONSULTA DATOS BÁSICOS CAJA ─────────────────────────────────────────
     $query_caja = "SELECT s.nombre_sucursal, s.id_sucursal, c.estado_solicitud, c.id_caja, c.fecha_caja,
         c.apertura_total_caja, c.cierre_total_caja, c.id_fksucursal_caja, c.estado_caja, c.cuadre_caja,
-        CONCAT(u.nombre_usuario, ' ', u.apellido_usuario) as usuario,
+        COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.nombre_usuario, ''), ' ', COALESCE(u.apellido_usuario, ''))), ''), CONCAT('Usuario #', c.id_fkusuario_caja)) as usuario,
         c.fecha_hora_cierre, c.id_fkusuario_caja 
     FROM caja c
-    JOIN usuario u ON c.id_fkusuario_caja = u.id_usuario
-    JOIN sucursal2 s ON c.id_fksucursal_caja = s.suc_codigo_sucursal
+    LEFT JOIN usuario u ON c.id_fkusuario_caja = u.id_usuario
+    LEFT JOIN sucursal2 s ON c.id_fksucursal_caja = s.suc_codigo_sucursal
     WHERE c.id_caja = $id_caja LIMIT 1";
 
     $recuperar_caja = mysqli_query($conn, $query_caja) or die(mysqli_error($conn));
@@ -80,7 +80,7 @@ try {
     $total_apertura = (float)$vals_caja['apertura_total_caja'];
     $fecha_hora_cierre = textoFechaHoraCierreCaja($vals_caja['fecha_hora_cierre'] ?? null, $vals_caja['estado_caja'] ?? null);
     $cierre_total_caja = (float)$vals_caja['cierre_total_caja'];
-    $usuario = $vals_caja['usuario'] ?? 'OFICINISTA';
+    $usuario = trim((string)($vals_caja['usuario'] ?? '')) ?: 'OFICINISTA';
 
     
 
