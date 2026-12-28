@@ -23,8 +23,6 @@ export const DespachoTripDetail = ({
   onOpenUnidadModal,
   onOpenConductorModal,
   onOpenRetencionesModal,
-  pagoDespacho = {},
-  onPagoChange,
   mediosPago = [],
   configPagoDespacho = {},
   onMediosChange,

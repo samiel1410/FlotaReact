@@ -24,7 +24,6 @@ export const TableroTurnosPage = () => {
   const [rutas, setRutas] = useState([]);
   const [buses, setBuses] = useState([]);
   const [rows, setRows] = useState([]);
-  const [resumen, setResumen] = useState({});
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -58,9 +57,8 @@ export const TableroTurnosPage = () => {
       if (f.estado && f.estado !== 'TODOS') params.estado = f.estado;
       if (f.buscar.trim()) params.buscar = f.buscar.trim();
       const res = await OperacionesService.getTableroTurnos(params);
-      if (!res.success) { toast.error(res.message || 'No se pudo cargar el tablero de turnos'); setRows([]); setResumen({}); return; }
+      if (!res.success) { toast.error(res.message || 'No se pudo cargar el tablero de turnos'); setRows([]); return; }
       setRows(Array.isArray(res.data) ? res.data : []);
-      setResumen(res.resumen || {});
     } finally { setLoading(false); }
   }, [filtros, fecha]);
 

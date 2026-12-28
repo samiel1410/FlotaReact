@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import Modal from '../../../components/common/Modal';
 import { api } from '../../../config/axios';
@@ -98,6 +98,16 @@ export const CobrarFacturaModal = ({ guia, onClose, onSuccess, isNotaVenta = fal
   const montoNum = Number(monto);
   const montoValido = Number.isFinite(montoNum) && montoNum > 0 && montoNum <= saldo + 0.009;
   const validacion = useMemo(() => validarMediosLocal(medios, config, { montoEsperado: montoValido ? montoNum : null }), [medios, config, montoValido, montoNum]);
+
+  // Si hay un solo medio y el usuario cambia el monto a cobrar (total o abono),
+  // la fila acompaña ese monto; con varios medios cada uno se edita a mano.
+  useEffect(() => {
+    if (!montoValido) return;
+    setMedios((prev) => {
+      if (prev.length !== 1 || Number(prev[0].monto) === montoNum) return prev;
+      return [{ ...prev[0], monto: String(montoNum) }];
+    });
+  }, [montoNum, montoValido]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

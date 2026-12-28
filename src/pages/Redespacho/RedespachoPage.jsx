@@ -240,7 +240,6 @@ const RedespachoPage = () => {
     } finally { setLoadingDetalle(false); }
   };
 
-  const companiasActivas = configRows.filter((r) => Number(r.estado_compania_asociada) === 1 && Number(r.activo) === 1);
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-4">

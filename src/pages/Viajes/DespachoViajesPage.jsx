@@ -276,8 +276,10 @@ export const DespachoViajesPage = () => {
   useEffect(() => {
     if (!detailData) return;
     if (ultimoNetoAjustado.current === netoAjustado) return;
+    const esPrimeraCarga = ultimoNetoAjustado.current === null;
     ultimoNetoAjustado.current = netoAjustado;
     setPagoDespacho((p) => ({ ...p, monto: netoAjustado.toFixed(2) }));
+    if (!esPrimeraCarga) setMediosDespacho([]);
   }, [netoAjustado, detailData]);
 
   const idOperadorDespacho = String(user?.id_usuario ?? user?.id ?? '');
@@ -917,8 +919,6 @@ export const DespachoViajesPage = () => {
           noCumpliendo={noCumpliendo}
           onDespachar={handleDespachar}
           onNoCumple={handleNoCumple}
-          pagoDespacho={pagoDespacho}
-          onPagoChange={(cambio) => setPagoDespacho((p) => ({ ...p, ...cambio }))}
           mediosPago={mediosDespacho}
           configPagoDespacho={configPagoDespacho}
           onMediosChange={(lista) => {

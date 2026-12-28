@@ -7,7 +7,7 @@ import { CONFIG } from '../../../config/env';
 import { EntregaService, abrirPdfEntrega } from '../../../services/entrega.service';
 import { GuiaService } from '../../../services/guia.service';
 import { OperacionesService } from '../../../services/operaciones.service';
-import { MediosPagoEditor, limpiarMedio, validarMediosLocal, fmtMoney } from '../../../components/operaciones/MediosPagoEditor';
+import { MediosPagoEditor, limpiarMedio, validarMediosLocal } from '../../../components/operaciones/MediosPagoEditor';
 
 /**
  * Modal para cobrar factura y entregar guía.
@@ -25,7 +25,6 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [formasPago, setFormasPago] = useState([]);
   const [medios, setMedios] = useState([]);
   const [configPago, setConfigPago] = useState({ pago_multiple_habilitado: 1, transferencia_comprobante_obligatorio: 1 });
   const [idempotencia, setIdempotencia] = useState(() => `entrega-${guia?.id_guia || ''}-${Date.now()}`);
@@ -63,12 +62,6 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
   const initModal = async () => {
     try {
       OperacionesService.getConfiguracion().then((res) => { if (res.success && res.data) setConfigPago(res.data); }).catch(() => {});
-      // 1. Obtener formas de pago
-      const fpRes = await EntregaService.getFormasPago();
-      if (fpRes?.success && fpRes?.data) {
-        setFormasPago(fpRes.data);
-      }
-
       // 2. Notas de venta: no tienen factura, el saldo está en la guía.
       if (isNotaVenta) {
         const { GuiaNotaVentaService } = await import('../../../services/guiaNotaVenta.service');
@@ -305,8 +298,6 @@ export const CobrarEntregarModal = ({ guia, destinoGuia, isNotaVenta = false, on
       toast.error('Ingrese el nombre de quien recibe la guía.');
       return;
     }
-
-    const totalVal = parseFloat(facturaData.total_factura || 0);
 
     setSaving(true);
     try {

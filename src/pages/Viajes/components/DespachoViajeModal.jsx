@@ -99,13 +99,16 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
   const pagoCompleto = requiereMedios ? validacionMedios.ok : true;
 
   // Al cambiar los ajustes, el monto a entregar se sincroniza con el neto.
-  // Si el oficinista edita el monto a mano, su valor se respeta.
+  // Si cambia el neto, los medios ya digitados quedan obsoletos: se limpian
+  // para que el editor vuelva a iniciar con el nuevo monto a entregar.
   const ultimoNetoAjustado = useRef(null);
   useEffect(() => {
     if (!detalle) return;
     if (ultimoNetoAjustado.current === netoAjustado) return;
+    const esPrimeraCarga = ultimoNetoAjustado.current === null;
     ultimoNetoAjustado.current = netoAjustado;
     setForm((f) => ({ ...f, tarifa: netoAjustado.toFixed(2) }));
+    if (!esPrimeraCarga) setMediosPago([]);
   }, [netoAjustado, detalle]);
 
   useEffect(() => {
@@ -494,10 +497,10 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
             </span>
           </label>
 
-          {/* Forma de pago + dinero a entregar + autorización.
-              El oficinista elige si entrega en efectivo o por transferencia.
-              En transferencia se exige número y foto del comprobante.
-              El monto no puede ser menor al neto del turno; si entrega más,
+          {/* Dinero a entregar + autorización.
+              El oficinista registra con qué medios entrega el dinero (efectivo,
+              transferencias/depósitos con su comprobante o combinación).
+              El total no puede ser menor al neto del turno; si es mayor,
               otro usuario autoriza. */}
           <div className="rounded-xl border border-slate-200 p-3">
             <div className="mb-3">
@@ -519,7 +522,6 @@ export const DespachoViajeModal = ({ trip, onClose }) => {
             </div>
             {requiereMedios ? (
               <MediosPagoEditor
-                key={`medios-despacho-${netoAjustado}`}
                 medios={mediosPago}
                 onChange={(lista) => {
                   setMediosPago(lista);

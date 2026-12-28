@@ -63,11 +63,14 @@ const urlPdfBono = (ticket) => {
 // ─── Nuevo Bono Modal ──────────────────────────────────────────────
 const NuevoBonoModal = ({ onClose, onSuccess, cajas = [], onCajasActualizadas }) => {
   const [form, setForm] = useState({ id_socio: '', id_bus: '', valor: '50', motivo: '', observacion: '', fecha: new Date().toISOString().split('T')[0] });
-  const [cajaTipo, setCajaTipo] = useState('');
+  const [cajaSeleccionadaId, setCajaSeleccionadaId] = useState('');
   const [loading, setLoading] = useState(false);
 
   // Con una sola caja abierta se usa automáticamente; con varias debe escogerse
-  const cajaSeleccionada = cajas.length === 1 ? cajas[0].tipo : cajaTipo;
+  // por id de caja: puede haber varias cajas del mismo módulo en la oficina.
+  const cajaSeleccionada = cajas.length === 1
+    ? cajas[0]
+    : cajas.find((c) => String(c.id_caja) === String(cajaSeleccionadaId));
 
   const handleChange = (field, value) => setForm(f => ({ ...f, [field]: value }));
 
@@ -77,7 +80,12 @@ const NuevoBonoModal = ({ onClose, onSuccess, cajas = [], onCajasActualizadas })
     if (!cajaSeleccionada) { Swal.fire('Validación', 'Seleccione la caja de la que se genera el egreso', 'warning'); return; }
     setLoading(true);
     try {
-      const res = await cobrosService.agregarBono({ ...form, caja_tipo: cajaSeleccionada });
+      const res = await cobrosService.agregarBono({
+        ...form,
+        caja_modulo: cajaSeleccionada.modulo || cajaSeleccionada.tipo,
+        caja_tipo: cajaSeleccionada.tipo,
+        id_caja: cajaSeleccionada.id_caja,
+      });
       if (res.success) {
         if (res.notificacion) {
           api.post('/whatsapp/enviar', { number: res.notificacion.telefono, message: res.notificacion.mensaje }).catch(() => {});
@@ -109,10 +117,10 @@ const NuevoBonoModal = ({ onClose, onSuccess, cajas = [], onCajasActualizadas })
           <label className="block text-[11px] font-bold text-slate-600 mb-1">Caja de origen del egreso</label>
           {cajas.length > 1 ? (
             <>
-              <select value={cajaTipo} onChange={e => setCajaTipo(e.target.value)}
+              <select value={cajaSeleccionadaId} onChange={e => setCajaSeleccionadaId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
                 <option value="">Seleccione una caja...</option>
-                {cajas.map(c => <option key={c.tipo} value={c.tipo}>{c.label}</option>)}
+                {cajas.map(c => <option key={`${c.tipo}-${c.id_caja}`} value={c.id_caja}>{c.label}</option>)}
               </select>
               <p className="mt-1 text-[10px] text-amber-600 font-medium">
                 <i className="fas fa-info-circle"></i> Tiene varias cajas aperturadas; el egreso se registrará en la que seleccione.
