@@ -114,16 +114,67 @@ if (!defined('PHP_AUTH_LOADED')) {
         return null;
     }
 
+    function php_request_is_https()
+    {
+        return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    }
+
+    /** Cookie HttpOnly con el JWT vigente: respaldo de la sesión PHP para PDFs. */
+    function php_auth_cookie_name()
+    {
+        return 'flota_php_auth';
+    }
+
+    function php_set_auth_cookie($token, $exp)
+    {
+        if (headers_sent()) return;
+        setcookie(php_auth_cookie_name(), (string)$token, [
+            'expires' => (int)$exp,
+            'path' => '/',
+            'secure' => php_request_is_https(),
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
+    }
+
+    function php_clear_auth_cookie()
+    {
+        if (headers_sent()) return;
+        setcookie(php_auth_cookie_name(), '', [
+            'expires' => time() - 42000,
+            'path' => '/',
+            'secure' => php_request_is_https(),
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
+    }
+
+    function php_auth_session_from_payload($payload)
+    {
+        return [
+            'tenant_id' => (int)$payload['tenant_id'],
+            'user_id' => isset($payload['id_usuario_original'])
+                ? (int)$payload['id_usuario_original']
+                : (isset($payload['id']) ? (int)$payload['id'] : null),
+            'rol' => $payload['rol_usuario'] ?? null,
+            'exp' => (int)$payload['exp'],
+            'username' => isset($payload['username']) ? (string)$payload['username'] : null
+        ];
+    }
+
     function php_session_start_secure()
     {
         if (session_status() === PHP_SESSION_ACTIVE) return;
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (strtolower($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+        $https = php_request_is_https();
+        // Alineado con la vigencia del JWT (24h): antes eran 8h y el GC de PHP/Plesk
+        // podía borrar la sesión mientras la app seguía autenticada.
+        $lifetime = 86400;
         ini_set('session.use_strict_mode', '1');
         ini_set('session.use_only_cookies', '1');
-        ini_set('session.gc_maxlifetime', '28800');
+        ini_set('session.gc_maxlifetime', (string)$lifetime);
         session_set_cookie_params([
-            'lifetime' => 0,
+            'lifetime' => $lifetime,
             'path' => '/',
             'secure' => $https,
             'httponly' => true,
@@ -198,6 +249,19 @@ if (!defined('PHP_AUTH_LOADED')) {
         // 3) Sesión PHP (cookie HttpOnly establecida por login.php)
         php_session_start_secure();
         $auth = $_SESSION['auth'] ?? null;
+        if (!is_array($auth) || empty($auth['tenant_id']) || empty($auth['exp']) || time() >= (int)$auth['exp']) {
+            // 3b) Respaldo sin estado: login.php también deja el JWT en una cookie
+            // HttpOnly. Si PHP/Plesk elimina el archivo de sesión (GC), la sesión se
+            // reconstruye desde esa cookie mientras el token siga vigente.
+            $authCookie = $_COOKIE[php_auth_cookie_name()] ?? null;
+            $payloadCookie = is_string($authCookie) && $authCookie !== ''
+                ? php_jwt_verify($authCookie, $secret)
+                : null;
+            if ($payloadCookie && !empty($payloadCookie['tenant_id']) && !empty($payloadCookie['exp'])) {
+                $auth = php_auth_session_from_payload($payloadCookie);
+                $_SESSION['auth'] = $auth;
+            }
+        }
         if (!is_array($auth) || empty($auth['tenant_id']) || empty($auth['exp']) || time() >= (int)$auth['exp']) {
             php_json_error(401, 'No autenticado');
         }

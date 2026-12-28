@@ -40,16 +40,9 @@ if (!$payload || empty($payload['tenant_id']) || empty($payload['exp'])) {
 
 php_session_start_secure();
 session_regenerate_id(true);
-$_SESSION['auth'] = [
-    'tenant_id' => (int)$payload['tenant_id'],
-    'user_id' => isset($payload['id_usuario_original'])
-        ? (int)$payload['id_usuario_original']
-        : (isset($payload['id']) ? (int)$payload['id'] : null),
-    'rol' => $payload['rol_usuario'] ?? null,
-    'exp' => (int)$payload['exp'],
-    'username' => isset($payload['username']) ? (string)$payload['username'] : null
-];
+$_SESSION['auth'] = php_auth_session_from_payload($payload);
 $_SESSION['tenantId'] = (string)$payload['tenant_id'];
 $_SESSION['id_usuario'] = $_SESSION['auth']['user_id'];
+php_set_auth_cookie($token, (int)$payload['exp']);
 
 echo json_encode(['success' => true]);

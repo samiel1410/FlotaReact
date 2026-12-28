@@ -16,6 +16,7 @@ if (ini_get('session.use_cookies')) {
     );
 }
 session_destroy();
+php_clear_auth_cookie();
 
 header('Content-Type: application/json; charset=utf-8');
 echo json_encode(['success' => true, 'message' => 'Sesión cerrada correctamente']);

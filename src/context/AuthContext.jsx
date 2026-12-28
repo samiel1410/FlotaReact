@@ -396,8 +396,12 @@ export const AuthProvider = ({ children }) => {
     setIsAuthenticated(false);
     setPermisos(null);
 
-    // 3. Notificar a AuthService, Node Backend y PHP en segundo plano
-    AuthService.serverLogout(refreshToken, userId).catch(() => {});
+    // 3. Notificar a AuthService, Node Backend y PHP. Se espera brevemente al
+    // cierre de PHP para que borre la cookie HttpOnly que autentica los PDFs.
+    await Promise.race([
+      AuthService.serverLogout(refreshToken, userId).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1200)),
+    ]);
 
     // 4. Redirigir a login y recargar para reiniciar limpiamente la aplicación
     redirectToLogin();
