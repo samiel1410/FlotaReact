@@ -1,8 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
+import { usePdfBlobUrl } from '../../../../hooks/usePdfBlobUrl';
 
-export const PdfPreviewModal = ({ url, title, onClose }) => {
-  const [loaded, setLoaded] = useState(false);
+export const PdfPreviewModal = ({ url: sourceUrl, title, onClose }) => {
+  const [loadedUrl, setLoadedUrl] = useState(null);
   const iframeRef = useRef(null);
+  const { url, loading, error, retry } = usePdfBlobUrl(sourceUrl);
+  const displayUrl = url || (sourceUrl || '');
+  const isBusy = loading || (!!url && loadedUrl !== url);
 
   useEffect(() => {
     const handler = (e) => { if (e.key === 'Escape') onClose(); };
@@ -23,7 +27,7 @@ export const PdfPreviewModal = ({ url, title, onClose }) => {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => window.open(url, '_blank')}
+              onClick={() => window.open(displayUrl, '_blank')}
               className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors"
               title="Abrir en nueva pestaña"
             >
@@ -35,7 +39,7 @@ export const PdfPreviewModal = ({ url, title, onClose }) => {
                 if (iframeRef.current) {
                   iframeRef.current.contentWindow?.print();
                 } else {
-                  window.open(url, '_blank');
+                  window.open(displayUrl, '_blank');
                 }
               }}
               className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors"
@@ -53,7 +57,7 @@ export const PdfPreviewModal = ({ url, title, onClose }) => {
           </div>
         </div>
         <div className="flex-1 relative bg-slate-100">
-          {!loaded && (
+          {isBusy && !error && (
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="text-center text-slate-400">
                 <i className="fas fa-spinner fa-spin text-3xl mb-3 block text-blue-500" />
@@ -61,14 +65,33 @@ export const PdfPreviewModal = ({ url, title, onClose }) => {
               </div>
             </div>
           )}
-          <iframe
-            ref={iframeRef}
-            src={url}
-            title={title || 'PDF'}
-            className="w-full h-full border-0"
-            style={{ display: loaded ? 'block' : 'none' }}
-            onLoad={() => setLoaded(true)}
-          />
+          {error && !loading && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+              <div className="w-11 h-11 rounded-full bg-red-50 text-red-500 flex items-center justify-center">
+                <i className="fas fa-file-pdf text-lg" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-800">No se pudo cargar el documento</p>
+                <p className="text-xs text-slate-500 mt-1">{error}</p>
+              </div>
+              <button
+                onClick={retry}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold rounded-lg border border-slate-300 transition-colors"
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
+          {url && !error && (
+            <iframe
+              ref={iframeRef}
+              src={url}
+              title={title || 'PDF'}
+              className="w-full h-full border-0"
+              style={{ display: loadedUrl === url ? 'block' : 'none' }}
+              onLoad={() => setLoadedUrl(url)}
+            />
+          )}
         </div>
       </div>
     </div>
