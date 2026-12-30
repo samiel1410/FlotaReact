@@ -2,6 +2,7 @@ import { api, clienteApi } from '../config/axios';
 import { normalizarCorreo, validarCorreo } from '../utils/emailValidation';
 import { inferirTipoIdentificacion, tipoIdentificacionACodigo } from '../utils/identificacionUtils';
 import { normalizarTelefono } from '../utils/telefonoUtils';
+import { obtenerConRespaldoPrincipal } from './clienteLookupFallback';
 
 /**
  * El catálogo que usan las guías vive en el microservicio `clientesfp`
@@ -84,9 +85,15 @@ const sincronizarContactoEnCentral = async (central, contacto) => {
 };
 
 export const buscarClientePorIdentificacion = async (identificacion) => {
-  const { data: payload } = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
-    params: { identificacion_busqueda: identificacion },
-  });
+  const payload = await obtenerConRespaldoPrincipal(
+    async () => {
+      const { data } = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
+        params: { identificacion_busqueda: identificacion },
+      });
+      return data;
+    },
+    () => buscarEnDirectorioLocal(identificacion),
+  );
 
   const filas = filasDe(payload?.data);
   const central = filas[0];

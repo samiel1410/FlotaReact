@@ -1,10 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { api, clienteApi } from '../../config/axios';
+import { api } from '../../config/axios';
 import Swal from 'sweetalert2';
 import { useAuth } from '../../hooks/useAuth';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
 import { firmarEnviarPhp } from '../../utils/xmlUtils';
-import { guardarContactoCliente, normalizarTelefono } from '../../services/clienteDirectorio.service';
+import {
+  buscarClientePorIdentificacion,
+  guardarContactoCliente,
+  normalizarTelefono
+} from '../../services/clienteDirectorio.service';
 import { normalizarCorreo, validarCorreo } from '../../utils/emailValidation';
 
 export const FacturacionBoletoSriPage = () => {
@@ -115,11 +119,9 @@ export const FacturacionBoletoSriPage = () => {
     }
     setBuscandoCliente(true);
     try {
-      const res = await clienteApi.get('/cliente/clientebusquedaIdentificacion', {
-        params: { identificacion_busqueda: ident }
-      });
-      if (res.data?.success && res.data?.total > 0) {
-        const c = res.data.data[0];
+      const res = await buscarClientePorIdentificacion(ident);
+      if (res?.success && res?.total > 0) {
+        const c = res.data[0];
         const correoGuardado = normalizarCorreo(c.email_cliente);
         setCliente(prev => ({
           ...prev,
