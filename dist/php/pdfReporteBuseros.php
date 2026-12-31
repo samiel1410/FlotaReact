@@ -109,90 +109,258 @@ try {
     }
     if (!empty($fecha) && $fecha !== "null") {
         $val = mysqli_real_escape_string($conn, $fecha);
-        $where .= " AND v.fecha_cierre LIKE '$val%' ";
-    } else {
-        if (!empty($mes) && $mes !== "0") {
-            $val = intval($mes);
-            $where .= " AND MONTH(v.fecha_cierre) = $val ";
+        // Rango sobre el índice de fecha_cierre (LIKE '%...%' no usa índice).
+        $dia = substr($val, 0, 10);
+        $dtDia = DateTime::createFromFormat('!Y-m-d', $dia);
+        if ($dtDia && $dtDia->format('Y-m-d') === $dia) {
+            $desdeDia = $dtDia->format('Y-m-d 00:00:00');
+            $hastaDia = (clone $dtDia)->modify('+1 day')->format('Y-m-d 00:00:00');
+            $where .= " AND v.fecha_cierre >= '$desdeDia' AND v.fecha_cierre < '$hastaDia' ";
+        } else {
+            $where .= " AND v.fecha_cierre LIKE '$val%' ";
         }
-        if (!empty($anio) && $anio !== "0") {
-            $val = intval($anio);
-            $where .= " AND YEAR(v.fecha_cierre) = $val ";
+    } else {
+        $mesInt = intval($mes);
+        $anioInt = intval($anio);
+        if ($mesInt >= 1 && $mesInt <= 12 && $anioInt > 0) {
+            // Rango de mes completo: usa el índice (fecha_cierre, estado_viajes).
+            $inicioMes = sprintf('%04d-%02d-01 00:00:00', $anioInt, $mesInt);
+            $finMes = date('Y-m-d H:i:s', strtotime($inicioMes . ' +1 month'));
+            $where .= " AND v.fecha_cierre >= '$inicioMes' AND v.fecha_cierre < '$finMes' ";
+        } else {
+            if ($mesInt >= 1 && $mesInt <= 12) {
+                $where .= " AND MONTH(v.fecha_cierre) = $mesInt ";
+            }
+            if ($anioInt > 0) {
+                $inicioAnio = sprintf('%04d-01-01 00:00:00', $anioInt);
+                $finAnio = sprintf('%04d-01-01 00:00:00', $anioInt + 1);
+                $where .= " AND v.fecha_cierre >= '$inicioAnio' AND v.fecha_cierre < '$finAnio' ";
+            }
         }
     }
 
-    // ─── CONSULTA SQL ────────────────────────────────────────────────────────
-    // Los datos se PRE-AGREGAN por viaje en subconsultas: unir cobros, boletos y
-    // bonos en el mismo FROM producía un producto cartesiano (fanout) que
-    // multiplicaba la venta por la cantidad de cobros (viaje 3233: $505.50 en
-    // lugar de $252.75). Además `SUM(DISTINCT bn.valor)` restaba bonos con el
-    // mismo importe (2 bonos de $50 → $50 en vez de $100).
-    $sql = "
-      SELECT * FROM (
-        SELECT 
-          v.id_viajes as viaje,
-          r.nombre_rutas as ruta,
-          $socioNombreExpr as socio,
-          v.fecha_cierre,
-          IFNULL(TIME_FORMAT(v.hora_origen_salida, '%H:%i'), '') as hora_salida,
-          COALESCE(c.retenido, 0) as retenido,
-          COALESCE(c.cuota_admin, 0) as cuota_admin,
-          COALESCE(c.multas, 0) as multas,
-          COALESCE(c.refrigerio, 0) as refrigerio,
-          COALESCE(c.accidentes, 0) as accidentes,
-          COALESCE(c.otros_desc, 0) as otros_desc,
-          COALESCE(b.venta, 0) as venta,
-          COALESCE(b.facturas, 0) as facturas,
-          COALESCE((
-            SELECT SUM(bnx.valor) FROM bonos bnx
-             WHERE bnx.estado = 'activo'
-               AND bnx.fecha = DATE(v.fecha_cierre)
-               AND (bnx.id_bus = v.id_fkbus_viajes
-                    OR bnx.id_socio = bu.id_fksocio_buses
-                    OR bnx.id_socio = p.id_personal)
-          ), 0) as bonos,
-          COALESCE(bu.disco_buses, '-') as bus_disco,
-          $socioIdExpr as per_codigo
-        FROM viajes v
-          LEFT JOIN (
-            SELECT c.id_fkviajes_cobros AS vid,
-                   SUM(c.monto_cobros) AS retenido,
-                   SUM(CASE WHEN c.tipo_cobro = 1 OR tc.nombre_tipo_cobros LIKE '%admin%' OR tc.nombre_tipo_cobros LIKE '%cuota%' THEN c.monto_cobros ELSE 0 END) AS cuota_admin,
-                   SUM(CASE WHEN c.tipo_cobro = 2 OR tc.nombre_tipo_cobros LIKE '%multa%' THEN c.monto_cobros ELSE 0 END) AS multas,
-                   SUM(CASE WHEN tc.nombre_tipo_cobros LIKE '%refrig%' OR tc.nombre_tipo_cobros LIKE '%alim%' OR c.tipo_cobro = 4 THEN c.monto_cobros ELSE 0 END) AS refrigerio,
-                   SUM(CASE WHEN tc.nombre_tipo_cobros LIKE '%accid%' OR c.tipo_cobro = 5 THEN c.monto_cobros ELSE 0 END) AS accidentes,
-                   SUM(CASE WHEN (c.tipo_cobro NOT IN (1,2,4,5)
-                                  AND IFNULL(tc.nombre_tipo_cobros,'') NOT LIKE '%admin%'
-                                  AND IFNULL(tc.nombre_tipo_cobros,'') NOT LIKE '%cuota%'
-                                  AND IFNULL(tc.nombre_tipo_cobros,'') NOT LIKE '%multa%'
-                                  AND IFNULL(tc.nombre_tipo_cobros,'') NOT LIKE '%refrig%'
-                                  AND IFNULL(tc.nombre_tipo_cobros,'') NOT LIKE '%alim%'
-                                  AND IFNULL(tc.nombre_tipo_cobros,'') NOT LIKE '%accid%') THEN c.monto_cobros ELSE 0 END) AS otros_desc
-              FROM cobros c
-              LEFT JOIN tipo_cobros tc ON c.tipo_cobro = tc.id_tipo_cobros
-             WHERE c.estado_cobros != 0
-               AND IFNULL(c.id_fkviajes_cobros, 0) != 0
-             GROUP BY c.id_fkviajes_cobros
-          ) c ON c.vid = v.id_viajes
-          LEFT JOIN (
-            SELECT b.id_fkviaje_boleto AS vid,
-                   SUM(b.total_boleto) AS venta,
-                   COUNT(*) AS facturas
-              FROM boletos b
-             WHERE (b.estado_boleto IS NULL OR b.estado_boleto != 3)
-             GROUP BY b.id_fkviaje_boleto
-          ) b ON b.vid = v.id_viajes
-          LEFT JOIN personal p ON v.id_fkchofer_viajes = p.id_personal
-          LEFT JOIN rutas r ON v.id_fkruta_viajes = r.id_rutas
-          LEFT JOIN buses bu ON v.id_fkbus_viajes = bu.id_buses
-          $joinSocioBus
-        $where
-      ) t
-      WHERE (t.facturas > 0 OR t.retenido > 0 OR t.bonos > 0)
-      ORDER BY t.socio ASC, t.bus_disco ASC, t.fecha_cierre ASC
+    // ─── CONSULTA SQL (POR ETAPAS, SOLO SOBRE LOS VIAJES DEL REPORTE) ────────
+    // 1) Viajes que cumplen los filtros (el rango de fecha usa el índice de
+    //    fecha_cierre; antes MONTH()/YEAR() impedían usarlo).
+    // 2) Boletos, retenciones y bonos se agregan por separado y solo para los
+    //    ids de esos viajes, en bloques de 800 (antes se agrupaba toda la base
+    //    en subconsultas).
+    // 3) Los descuentos NO se leen de `cobros`: la cuota administrativa, las
+    //    multas y los refrigerios (AGUAS por asiento) se registran al despachar
+    //    en `despacho_retencion_detalle` (con `despacho_retencion_log` +
+    //    `despacho_viaje_reteciones` como respaldo de despachos antiguos).
+    //    `cobros.tipo_cobro` solo guarda las tarifas automáticas (cuota de
+    //    accidentes, consorcios): usarlo por id mostraba la cuota de accidentes
+    //    de $1 como cuota administrativa y el consorcio de $1 como refrigerio.
+    // ─── CLASIFICACIÓN DE DESCUENTOS ─────────────────────────────────────────
+    // - Cuota administrativa, multas y refrigerios son conceptos de deuda /
+    //   cálculo por asiento: se identifican por su ID fijo de `tipo_deudas`.
+    // - Los COBROS no se agrupan en categorías inventadas: cada tipo del
+    //   catálogo `tipo_cobros` es una COLUMNA propia del reporte (se lee más
+    //   abajo). Si se crea o renombra un tipo de cobro, la columna aparece o
+    //   cambia de nombre sola. En SQL cada cobro es 'cobro:<id_tipo_cobros>'.
+    //
+    // tipo_deudas (origen DEUDA / SISTEMA):
+    //   1 = MULTA               -> MULTAS
+    //   3 = CUOTA_ADMIN         -> CUOTA ADM
+    //   6 = AGUAS (por asiento) -> REFRIG.
+    //   2 = CREDITO_ADMIN, 4 = FONDO_ACCIDENTES, 5 = OFICINA_TUMURAHUA
+    //   y tipos nuevos -> OTROS
+    //   Cualquier concepto por asiento (origen SISTEMA con id_tipo_deuda)
+    //   también es REFRIG. aunque se cree con otro tipo/nombre.
+    //
+    // tipo_cobros (origen COBRO):
+    //   Cada id sale en la columna de su tipo en el catálogo.
+    //   Los IDs históricos 2, 3 y 7 (cuota de accidentes de $2 anterior al
+    //   catálogo actual) se muestran en la columna del tipo 9 (CUOTA ACCIDENTE,
+    //   también de $2); si el tipo 9 no existe en el catálogo, van a OTROS.
+    $idsDeudaMulta       = '1';  // tipo_deudas.id_tipo_deuda
+    $idsDeudaCuotaAdmin  = '3';
+    $idsDeudaRefrigerio  = '6';
+    $idsCobroLegacyAccid = '2,3,7';  // tipo_cobros.id_tipo_cobros históricos
+    $idCobroAccidente2   = '9';      // tipo_cobros vigente de la cuota de $2
+
+    $clasificarDetalle = "
+      CASE
+        WHEN drd.origen = 'COBRO' AND drd.id_tipo_cobros IN ($idsCobroLegacyAccid) THEN 'cobro:$idCobroAccidente2'
+        WHEN drd.origen = 'COBRO' AND drd.id_tipo_cobros IS NOT NULL THEN CONCAT('cobro:', drd.id_tipo_cobros)
+        WHEN drd.id_tipo_deuda IN ($idsDeudaMulta) THEN 'multas'
+        WHEN drd.id_tipo_deuda IN ($idsDeudaCuotaAdmin) THEN 'cuota_admin'
+        WHEN drd.id_tipo_deuda IN ($idsDeudaRefrigerio)
+          OR (drd.origen = 'SISTEMA' AND drd.id_tipo_deuda IS NOT NULL) THEN 'refrigerio'
+        ELSE 'otros'
+      END
+    ";
+    $clasificarLog = "
+      CASE
+        WHEN COALESCE(drl.id_tipo_deuda, d.id_tipo_deuda) IN ($idsDeudaMulta) THEN 'multas'
+        WHEN COALESCE(drl.id_tipo_deuda, d.id_tipo_deuda) IN ($idsDeudaCuotaAdmin) THEN 'cuota_admin'
+        WHEN COALESCE(drl.id_tipo_deuda, d.id_tipo_deuda) IN ($idsDeudaRefrigerio) THEN 'refrigerio'
+        ELSE 'otros'
+      END
+    ";
+    $clasificarCobro = "
+      CASE
+        WHEN c.tipo_cobro IN ($idsCobroLegacyAccid) THEN 'cobro:$idCobroAccidente2'
+        WHEN c.tipo_cobro IS NOT NULL THEN CONCAT('cobro:', c.tipo_cobro)
+        ELSE 'otros'
+      END
     ";
 
-    $rs = mysqli_query($conn, $sql) or die(mysqli_error($conn));
+    // 1) Viajes que cumplen los filtros (el rango de fecha usa el índice).
+    $sqlViajes = "
+      SELECT
+        v.id_viajes AS viaje,
+        r.nombre_rutas AS ruta,
+        $socioNombreExpr AS socio,
+        v.fecha_cierre,
+        IFNULL(TIME_FORMAT(v.hora_origen_salida, '%H:%i'), '') AS hora_salida,
+        COALESCE(bu.disco_buses, '-') AS bus_disco,
+        v.id_fkbus_viajes AS bus_id,
+        $socioIdExpr AS socio_id
+      FROM viajes v
+        LEFT JOIN rutas r ON v.id_fkruta_viajes = r.id_rutas
+        LEFT JOIN buses bu ON v.id_fkbus_viajes = bu.id_buses
+        $joinSocioBus
+      $where
+      ORDER BY socio ASC, bus_disco ASC, v.fecha_cierre ASC
+    ";
+    $rsViajes = mysqli_query($conn, $sqlViajes) or die(mysqli_error($conn));
+    $viajesBase = [];
+    while ($filaViaje = mysqli_fetch_assoc($rsViajes)) {
+        $viajesBase[] = $filaViaje;
+    }
+    mysqli_free_result($rsViajes);
+
+    $ventasPorViaje = [];
+    $retencionesPorViaje = [];
+    $bonosPorViaje = [];
+
+    // Catálogo de tipos de cobro: cada tipo configurado es una columna del
+    // reporte (nombre tomado de `tipo_cobros`, sin listas fijas de nombres).
+    $tiposCobroCatalogo = [];
+    $rsTiposCobro = @mysqli_query($conn, "SELECT id_tipo_cobros, nombre_tipo_cobros
+                                            FROM tipo_cobros
+                                           ORDER BY prioridad_cobros_tipo ASC, id_tipo_cobros ASC");
+    if ($rsTiposCobro) {
+        while ($filaTipo = mysqli_fetch_assoc($rsTiposCobro)) {
+            $idTipo = (int)$filaTipo['id_tipo_cobros'];
+            $nombreTipo = trim((string)($filaTipo['nombre_tipo_cobros'] ?? ''));
+            $tiposCobroCatalogo[$idTipo] = $nombreTipo !== '' ? $nombreTipo : ('COBRO #' . $idTipo);
+        }
+        mysqli_free_result($rsTiposCobro);
+    }
+
+    if (!empty($viajesBase)) {
+        $idsViajes = array_values(array_unique(array_map(static function ($v) {
+            return (int)$v['viaje'];
+        }, $viajesBase)));
+
+        // 2) Boletos y 3) retenciones: se agregan por bloques de ids para que
+        //    cada consulta use los índices por viaje/despacho y no recorra toda
+        //    la base (con "Todos" se procesa en bloques de 800 viajes).
+        foreach (array_chunk($idsViajes, 800) as $bloqueIds) {
+            $idList = implode(',', $bloqueIds);
+
+            $rsBol = mysqli_query($conn, "
+              SELECT b.id_fkviaje_boleto AS vid,
+                     SUM(b.total_boleto) AS venta,
+                     COUNT(*) AS facturas
+                FROM boletos b
+               WHERE b.id_fkviaje_boleto IN ($idList)
+                 AND (b.estado_boleto IS NULL OR b.estado_boleto != 3)
+               GROUP BY b.id_fkviaje_boleto
+            ") or die(mysqli_error($conn));
+            while ($rb = mysqli_fetch_assoc($rsBol)) {
+                $ventasPorViaje[(int)$rb['vid']] = [
+                    'venta' => (float)$rb['venta'],
+                    'facturas' => (int)$rb['facturas'],
+                ];
+            }
+            mysqli_free_result($rsBol);
+
+            $rsRet = mysqli_query($conn, "
+              SELECT r.vid, r.cat, SUM(r.monto) AS monto
+                FROM (
+                  SELECT dv.id_fkviaje_despacho_viaje AS vid, drd.monto_aplicado AS monto, $clasificarDetalle AS cat
+                    FROM despacho_viaje dv
+                    JOIN despacho_retencion_detalle drd ON drd.id_despacho_viaje = dv.id_despacho_viaje
+                   WHERE dv.id_fkviaje_despacho_viaje IN ($idList)
+                  UNION ALL
+                  SELECT dv.id_fkviaje_despacho_viaje AS vid, drl.monto_aplicado AS monto, $clasificarLog AS cat
+                    FROM despacho_viaje dv
+                    JOIN despacho_retencion_log drl ON drl.id_despacho_viaje = dv.id_despacho_viaje
+                    LEFT JOIN deudas d ON d.id_deuda = drl.id_deuda
+                   WHERE dv.id_fkviaje_despacho_viaje IN ($idList)
+                     AND NOT EXISTS (SELECT 1 FROM despacho_retencion_detalle dd WHERE dd.id_despacho_viaje = dv.id_despacho_viaje)
+                  UNION ALL
+                  SELECT dv.id_fkviaje_despacho_viaje AS vid, dvr.total_cobrado_despacho_viaje_retenciones AS monto, $clasificarCobro AS cat
+                    FROM despacho_viaje dv
+                    JOIN despacho_viaje_reteciones dvr ON dvr.id_fkdespacho_viaje = dv.id_despacho_viaje
+                    LEFT JOIN cobros c ON c.id_cobros = dvr.id_fkcobro_despacho_viaje_reteciones
+                   WHERE dv.id_fkviaje_despacho_viaje IN ($idList)
+                     AND NOT EXISTS (SELECT 1 FROM despacho_retencion_detalle dd WHERE dd.id_despacho_viaje = dv.id_despacho_viaje)
+                ) r
+               GROUP BY r.vid, r.cat
+            ") or die(mysqli_error($conn));
+            while ($rr = mysqli_fetch_assoc($rsRet)) {
+                $vidRet = (int)$rr['vid'];
+                $catRet = (string)$rr['cat'];
+                if (!isset($retencionesPorViaje[$vidRet])) {
+                    $retencionesPorViaje[$vidRet] = ['cats' => [], 'total' => 0.0];
+                }
+                $montoRet = (float)$rr['monto'];
+                $retencionesPorViaje[$vidRet]['cats'][$catRet] = ($retencionesPorViaje[$vidRet]['cats'][$catRet] ?? 0.0) + $montoRet;
+                $retencionesPorViaje[$vidRet]['total'] += $montoRet;
+            }
+            mysqli_free_result($rsRet);
+        }
+
+        // 4) Bonos activos: solo los del día, bus o socio de los viajes listados.
+        $fechasBono = [];
+        $busesBono = [];
+        $sociosBono = [];
+        foreach ($viajesBase as $vb) {
+            $dia = substr((string)$vb['fecha_cierre'], 0, 10);
+            if ($dia !== '' && $dia !== '0000-00-00') $fechasBono[$dia] = true;
+            if (!empty($vb['bus_id'])) $busesBono[(int)$vb['bus_id']] = true;
+            if (!empty($vb['socio_id'])) $sociosBono[(int)$vb['socio_id']] = true;
+        }
+        $reglasBonos = [];
+        if (!empty($fechasBono) && (!empty($busesBono) || !empty($sociosBono))) {
+            $listaFechas = implode(',', array_map(static function ($d) use ($conn) {
+                return "'" . mysqli_real_escape_string($conn, $d) . "'";
+            }, array_keys($fechasBono)));
+            $condBonos = [];
+            if (!empty($busesBono)) $condBonos[] = 'bnx.id_bus IN (' . implode(',', array_keys($busesBono)) . ')';
+            if (!empty($sociosBono)) $condBonos[] = 'bnx.id_socio IN (' . implode(',', array_keys($sociosBono)) . ')';
+            $rsBonos = mysqli_query($conn, "
+              SELECT bnx.id_bus, bnx.id_socio, bnx.fecha, SUM(bnx.valor) AS total
+                FROM bonos bnx
+               WHERE bnx.estado = 'activo'
+                 AND bnx.fecha IN ($listaFechas)
+                 AND (" . implode(' OR ', $condBonos) . ")
+               GROUP BY bnx.id_bus, bnx.id_socio, bnx.fecha
+            ") or die(mysqli_error($conn));
+            while ($rbn = mysqli_fetch_assoc($rsBonos)) {
+                $reglasBonos[] = $rbn;
+            }
+            mysqli_free_result($rsBonos);
+        }
+        foreach ($viajesBase as $vb) {
+            $vid = (int)$vb['viaje'];
+            $dia = substr((string)$vb['fecha_cierre'], 0, 10);
+            $totalBono = 0.0;
+            foreach ($reglasBonos as $rb) {
+                if ((string)$rb['fecha'] !== $dia) continue;
+                $porBus = !empty($vb['bus_id']) && (int)$rb['id_bus'] === (int)$vb['bus_id'];
+                $porSocio = !empty($vb['socio_id']) && (int)$rb['id_socio'] === (int)$vb['socio_id'];
+                if ($porBus || $porSocio) $totalBono += (float)$rb['total'];
+            }
+            if ($totalBono != 0.0) $bonosPorViaje[$vid] = $totalBono;
+        }
+    }
+
 
     // Nombres de meses
     $nombreMeses = [
@@ -222,14 +390,48 @@ try {
     $totalGeneralCuotaAdmin = 0.0;
     $totalGeneralMultas     = 0.0;
     $totalGeneralRefrigerio = 0.0;
-    $totalGeneralAccidentes = 0.0;
+    $totalGeneralCobrosTipo = [];
+    foreach ($tiposCobroCatalogo as $idTipo => $nombreTipo) {
+        $totalGeneralCobrosTipo[$idTipo] = 0.0;
+    }
     $totalGeneralOtrosDesc  = 0.0;
     $totalGeneralRetenido   = 0.0;
     $totalGeneralBonos      = 0.0;
     $totalGeneralNeto       = 0.0;
     $totalFilasViajes       = 0;
 
-    while ($row = mysqli_fetch_assoc($rs)) {
+    foreach ($viajesBase as $row) {
+        $vid = (int)$row['viaje'];
+        $filaVenta = $ventasPorViaje[$vid] ?? null;
+        $filaRet = $retencionesPorViaje[$vid] ?? null;
+        $retCats = $filaRet['cats'] ?? [];
+        $facturasCount    = $filaVenta ? (int)$filaVenta['facturas'] : 0;
+        $ventaAmount      = $filaVenta ? (float)$filaVenta['venta'] : 0.0;
+        $cuotaAdmin       = (float)($retCats['cuota_admin'] ?? 0.0);
+        $multasAmount     = (float)($retCats['multas'] ?? 0.0);
+        $refrigerioAmount = (float)($retCats['refrigerio'] ?? 0.0);
+        $otrosDescAmount  = (float)($retCats['otros'] ?? 0.0);
+        // Un monto por cada tipo del catálogo `tipo_cobros`. Los cobros de
+        // tipos que ya no están en el catálogo (históricos) se suman en OTROS.
+        $cobrosPorTipo = [];
+        foreach ($tiposCobroCatalogo as $idTipo => $nombreTipo) {
+            $cobrosPorTipo[$idTipo] = (float)($retCats['cobro:' . $idTipo] ?? 0.0);
+        }
+        foreach ($retCats as $catRet => $montoCat) {
+            if (strpos((string)$catRet, 'cobro:') === 0) {
+                $idCat = (int)substr((string)$catRet, 6);
+                if (!isset($tiposCobroCatalogo[$idCat])) {
+                    $otrosDescAmount += (float)$montoCat;
+                }
+            }
+        }
+        $retenidoAmount   = $filaRet ? (float)$filaRet['total'] : 0.0;
+        $bonosAmount      = $bonosPorViaje[$vid] ?? 0.0;
+        if ($facturasCount <= 0 && $retenidoAmount <= 0 && $bonosAmount <= 0) {
+            continue;
+        }
+        $netoAmount = $ventaAmount - $retenidoAmount + $bonosAmount;
+
         $socioName = !empty($row['socio']) ? strtoupper($row['socio']) : 'SIN SOCIO ASIGNADO';
         $disco = $row['bus_disco'];
         $key = $socioName . '___' . $disco;
@@ -244,24 +446,12 @@ try {
                 'total_cuota_admin'=> 0.0,
                 'total_multas'     => 0.0,
                 'total_refrigerio' => 0.0,
-                'total_accidentes' => 0.0,
                 'total_otros_desc' => 0.0,
                 'total_retenido'   => 0.0,
                 'total_bonos'      => 0.0,
                 'total_neto'       => 0.0,
             ];
         }
-
-        $facturasCount   = intval($row['facturas']);
-        $ventaAmount     = floatval($row['venta']);
-        $cuotaAdmin      = floatval($row['cuota_admin']);
-        $multasAmount    = floatval($row['multas']);
-        $refrigerioAmount= floatval($row['refrigerio']);
-        $accidentesAmount= floatval($row['accidentes']);
-        $otrosDescAmount = floatval($row['otros_desc']);
-        $retenidoAmount  = floatval($row['retenido']);
-        $bonosAmount     = floatval($row['bonos']);
-        $netoAmount      = $ventaAmount - $retenidoAmount + $bonosAmount;
 
         $sociosGrouped[$key]['viajes'][] = [
             'viaje' => $row['viaje'],
@@ -275,7 +465,7 @@ try {
             'cuota_admin' => $cuotaAdmin,
             'multas' => $multasAmount,
             'refrigerio' => $refrigerioAmount,
-            'accidentes' => $accidentesAmount,
+            'cobros_por_tipo' => $cobrosPorTipo,
             'otros_desc' => $otrosDescAmount,
             'retenido' => $retenidoAmount,
             'bonos' => $bonosAmount,
@@ -287,7 +477,6 @@ try {
         $sociosGrouped[$key]['total_cuota_admin']+= $cuotaAdmin;
         $sociosGrouped[$key]['total_multas']     += $multasAmount;
         $sociosGrouped[$key]['total_refrigerio'] += $refrigerioAmount;
-        $sociosGrouped[$key]['total_accidentes'] += $accidentesAmount;
         $sociosGrouped[$key]['total_otros_desc'] += $otrosDescAmount;
         $sociosGrouped[$key]['total_retenido']   += $retenidoAmount;
         $sociosGrouped[$key]['total_bonos']      += $bonosAmount;
@@ -298,7 +487,9 @@ try {
         $totalGeneralCuotaAdmin += $cuotaAdmin;
         $totalGeneralMultas     += $multasAmount;
         $totalGeneralRefrigerio += $refrigerioAmount;
-        $totalGeneralAccidentes += $accidentesAmount;
+        foreach ($cobrosPorTipo as $idTipo => $montoCobro) {
+            $totalGeneralCobrosTipo[$idTipo] += $montoCobro;
+        }
         $totalGeneralOtrosDesc  += $otrosDescAmount;
         $totalGeneralRetenido   += $retenidoAmount;
         $totalGeneralBonos      += $bonosAmount;
@@ -481,11 +672,11 @@ try {
         
         .data-table { width: 100%; border-collapse: collapse; margin-top: 3px; }
         .data-table th { background-color: #2563eb; color: #ffffff; font-weight: bold; text-align: center; border: 1px solid #1d4ed8; padding: 3px 1px; font-size: 6.5pt; }
-        .data-table td { border: 1px solid #cbd5e1; padding: 2.5px 1px; font-size: 6.5pt; vertical-align: middle; }
+        .data-table td { border: 1px solid #cbd5e1; padding: 2.5px 1px; font-size: 6.5pt; vertical-align: middle; text-align: center; }
         
         .disco-cell { font-weight: bold; text-align: center; vertical-align: middle; color: #1e3a8a; }
         
-        .total-general-row td { background-color: #0f172a; color: #ffffff; font-weight: bold; font-size: 7pt; border: 1px solid #0f172a; padding: 3px 1px; }
+        .total-general-row td { background-color: #0f172a; color: #ffffff; font-weight: bold; font-size: 7pt; border: 1px solid #0f172a; padding: 3px 1px; text-align: center; }
         
         .text-center { text-align: center; }
         .text-right { text-align: right; }
@@ -493,16 +684,9 @@ try {
         .font-mono { font-family: courier, monospace; }
     </style></head><body>';
 
-    // Encabezado
-    $html .= '<table cellpadding="0" cellspacing="0" class="header-table">
-        <tr>
-            <td width="10%"></td>
-            <td width="90%" class="text-left">
-                <div class="title">' . htmlspecialchars($razon_social) . '</div>
-                <div class="subtitle">REPORTE DETALLADO DE VENTAS Y DESCUENTOS POR SOCIO</div>
-            </td>
-        </tr>
-    </table>';
+    // El encabezado (logo de la cooperativa, título centrado y logo de Easysplus)
+    // se dibuja con TCPDF antes de escribir el HTML para alinear los logos con
+    // el título sin que la tabla los desplace.
 
     // Cuadro de Información del Socio y Filtros (Exactamente 100% en cada fila)
     $html .= '<table cellpadding="3" cellspacing="0" class="filter-box">
@@ -522,65 +706,110 @@ try {
         </tr>
     </table>';
 
-    // Tabla de Datos en Formato Horizontal (Porcentajes suman exactamente 100%)
+    // Tabla de Datos: columnas fijas + una columna por cada tipo de cobro del
+    // catálogo `tipo_cobros` (los nombres salen de la tabla, no del código).
+    $anchoTablaMm = 285.0; // A4 horizontal (297 mm) - márgenes (6 + 6 mm)
+    $anchosFijosMm = [
+        'disco' => 8.5,
+        'viaje' => 11.0,
+        'ruta' => 34.0,
+        'fecha' => 18.0,
+        'cant' => 8.0,
+        'venta' => 16.0,
+        'cuota_admin' => 17.0,
+        'multas' => 14.0,
+        'refrigerio' => 14.0,
+        'otros' => 14.0,
+        'retenido' => 18.0,
+        'bonos' => 14.0,
+        'total_neto' => 19.0,
+    ];
+    $tiposCobroColumnas = $tiposCobroCatalogo;
+    $nTiposCobro = count($tiposCobroColumnas);
+    if ($nTiposCobro === 0) {
+        // Sin tipos de cobro en el catálogo, las columnas fijas ocupan todo el ancho.
+        $factorSinCobros = $anchoTablaMm / array_sum($anchosFijosMm);
+        foreach ($anchosFijosMm as $claveAncho => $mmAncho) {
+            $anchosFijosMm[$claveAncho] = $mmAncho * $factorSinCobros;
+        }
+    }
+    $pctAncho = static function ($mm) use ($anchoTablaMm) {
+        return number_format(($mm / $anchoTablaMm) * 100, 3, '.', '') . '%';
+    };
+    $anchoCobroMm = $nTiposCobro > 0
+        ? max(0.0, ($anchoTablaMm - array_sum($anchosFijosMm)) / $nTiposCobro)
+        : 0.0;
+    $anchoCobroPct = $pctAncho($anchoCobroMm);
+    $columnasTotales = 13 + $nTiposCobro; // 9 fijas + N tipos de cobro + 4 finales
+
     $html .= '<table cellpadding="2" cellspacing="0" class="data-table">
         <thead>
             <tr>
-                <th width="4%">DISCO</th>
-                <th width="5%">VIAJE</th>
-                <th width="15%">RUTA</th>
-                <th width="10%">FECHA Y HORA</th>
-                <th width="4%">CANT</th>
-                <th width="7%">VENTA</th>
-                <th width="7%">CUOTA ADM</th>
-                <th width="6%">MULTAS</th>
-                <th width="6%">REFRIG.</th>
-                <th width="6%">ACCID.</th>
-                <th width="6%">OTROS</th>
-                <th width="8%">RETENIDO</th>
-                <th width="7%">BONOS</th>
-                <th width="9%">TOTAL NETO</th>
+                <th width="' . $pctAncho($anchosFijosMm['disco']) . '">DISCO</th>
+                <th width="' . $pctAncho($anchosFijosMm['viaje']) . '">VIAJE</th>
+                <th width="' . $pctAncho($anchosFijosMm['ruta']) . '">RUTA</th>
+                <th width="' . $pctAncho($anchosFijosMm['fecha']) . '">FECHA Y HORA</th>
+                <th width="' . $pctAncho($anchosFijosMm['cant']) . '">CANT</th>
+                <th width="' . $pctAncho($anchosFijosMm['venta']) . '">VENTA</th>
+                <th width="' . $pctAncho($anchosFijosMm['cuota_admin']) . '">CUOTA ADM</th>
+                <th width="' . $pctAncho($anchosFijosMm['multas']) . '">MULTAS</th>
+                <th width="' . $pctAncho($anchosFijosMm['refrigerio']) . '">REFRIG.</th>';
+    foreach ($tiposCobroColumnas as $nombreTipoCobro) {
+        $html .= '<th width="' . $anchoCobroPct . '" style="font-size:5.8pt;">' . htmlspecialchars(mb_strtoupper($nombreTipoCobro, 'UTF-8')) . '</th>';
+    }
+    $html .= '
+                <th width="' . $pctAncho($anchosFijosMm['otros']) . '">OTROS</th>
+                <th width="' . $pctAncho($anchosFijosMm['retenido']) . '">RETENIDO</th>
+                <th width="' . $pctAncho($anchosFijosMm['bonos']) . '">BONOS</th>
+                <th width="' . $pctAncho($anchosFijosMm['total_neto']) . '">TOTAL NETO</th>
             </tr>
         </thead>
         <tbody>';
 
     if (empty($sociosGrouped)) {
-        $html .= '<tr><td colspan="14" class="text-center" style="padding: 15px; color: #94a3b8;">No se encontraron registros para la búsqueda.</td></tr>';
+        $html .= '<tr><td colspan="' . $columnasTotales . '" class="text-center" style="padding: 15px; color: #94a3b8;">No se encontraron registros para la búsqueda.</td></tr>';
     } else {
         foreach ($sociosGrouped as $sg) {
             foreach ($sg['viajes'] as $v) {
                 $html .= '<tr>
-                    <td width="4%" class="text-center font-mono disco-cell">' . htmlspecialchars($v['disco']) . '</td>
-                    <td width="5%" class="text-center font-mono">#' . htmlspecialchars($v['viaje']) . '</td>
-                    <td width="15%">' . htmlspecialchars($v['ruta']) . '</td>
-                    <td width="10%" class="text-center" style="font-size:6pt; color:#475569;">' . htmlspecialchars($v['fecha']) . '<br/>' . htmlspecialchars($v['hora']) . '</td>
-                    <td width="4%" class="text-right font-mono">' . $v['facturas'] . '</td>
-                    <td width="7%" class="text-right font-mono">' . fmtMoney($v['venta']) . '</td>
-                    <td width="7%" class="text-right font-mono">' . fmtMoney($v['cuota_admin']) . '</td>
-                    <td width="6%" class="text-right font-mono">' . fmtMoney($v['multas']) . '</td>
-                    <td width="6%" class="text-right font-mono">' . fmtMoney($v['refrigerio']) . '</td>
-                    <td width="6%" class="text-right font-mono">' . fmtMoney($v['accidentes']) . '</td>
-                    <td width="6%" class="text-right font-mono">' . fmtMoney($v['otros_desc']) . '</td>
-                    <td width="8%" class="text-right font-mono" style="font-weight:bold; color:#dc2626;">' . fmtMoney($v['retenido']) . '</td>
-                    <td width="7%" class="text-right font-mono">' . fmtMoney($v['bonos']) . '</td>
-                    <td width="9%" class="text-right font-mono" style="font-weight:bold; color:#15803d;">' . fmtMoney($v['neto']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['disco']) . '" class="text-center font-mono disco-cell">' . htmlspecialchars($v['disco']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['viaje']) . '" class="text-center font-mono">#' . htmlspecialchars($v['viaje']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['ruta']) . '" class="text-center">' . htmlspecialchars($v['ruta']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['fecha']) . '" class="text-center" style="font-size:6pt; color:#475569;">' . htmlspecialchars($v['fecha']) . '<br/>' . htmlspecialchars($v['hora']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['cant']) . '" class="text-center font-mono">' . $v['facturas'] . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['venta']) . '" class="text-center font-mono">' . fmtMoney($v['venta']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['cuota_admin']) . '" class="text-center font-mono">' . fmtMoney($v['cuota_admin']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['multas']) . '" class="text-center font-mono">' . fmtMoney($v['multas']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['refrigerio']) . '" class="text-center font-mono">' . fmtMoney($v['refrigerio']) . '</td>';
+                foreach ($tiposCobroColumnas as $idTipoCobro => $nombreTipoCobro) {
+                    $html .= '<td width="' . $anchoCobroPct . '" class="text-center font-mono">' . fmtMoney($v['cobros_por_tipo'][$idTipoCobro] ?? 0) . '</td>';
+                }
+                $html .= '
+                    <td width="' . $pctAncho($anchosFijosMm['otros']) . '" class="text-center font-mono">' . fmtMoney($v['otros_desc']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['retenido']) . '" class="text-center font-mono" style="font-weight:bold; color:#dc2626;">' . fmtMoney($v['retenido']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['bonos']) . '" class="text-center font-mono">' . fmtMoney($v['bonos']) . '</td>
+                    <td width="' . $pctAncho($anchosFijosMm['total_neto']) . '" class="text-center font-mono" style="font-weight:bold; color:#15803d;">' . fmtMoney($v['neto']) . '</td>
                 </tr>';
             }
         }
 
         // Fila de Total General
+        $anchoEtiquetaTotal = $anchosFijosMm['disco'] + $anchosFijosMm['viaje'] + $anchosFijosMm['ruta'] + $anchosFijosMm['fecha'];
         $html .= '<tr class="total-general-row">
-            <td width="34%" class="text-right">TOTAL GENERAL:</td>
-            <td width="4%" class="text-right font-mono">' . number_format($totalGeneralFacturas) . '</td>
-            <td width="7%" class="text-right font-mono">' . fmtMoney($totalGeneralVenta) . '</td>
-            <td width="7%" class="text-right font-mono">' . fmtMoney($totalGeneralCuotaAdmin) . '</td>
-            <td width="6%" class="text-right font-mono">' . fmtMoney($totalGeneralMultas) . '</td>
-            <td width="6%" class="text-right font-mono">' . fmtMoney($totalGeneralRefrigerio) . '</td>
-            <td width="6%" class="text-right font-mono">' . fmtMoney($totalGeneralAccidentes) . '</td>
-            <td width="6%" class="text-right font-mono">' . fmtMoney($totalGeneralOtrosDesc) . '</td>
-            <td width="8%" class="text-right font-mono" style="font-weight:bold;">' . fmtMoney($totalGeneralRetenido) . '</td>
-            <td width="7%" class="text-right font-mono">' . fmtMoney($totalGeneralBonos) . '</td>
-            <td width="9%" class="text-right font-mono" style="font-weight:bold;">' . fmtMoney($totalGeneralNeto) . '</td>
+            <td width="' . $pctAncho($anchoEtiquetaTotal) . '" class="text-center">TOTAL GENERAL:</td>
+            <td width="' . $pctAncho($anchosFijosMm['cant']) . '" class="text-center font-mono">' . number_format($totalGeneralFacturas) . '</td>
+            <td width="' . $pctAncho($anchosFijosMm['venta']) . '" class="text-center font-mono">' . fmtMoney($totalGeneralVenta) . '</td>
+            <td width="' . $pctAncho($anchosFijosMm['cuota_admin']) . '" class="text-center font-mono">' . fmtMoney($totalGeneralCuotaAdmin) . '</td>
+            <td width="' . $pctAncho($anchosFijosMm['multas']) . '" class="text-center font-mono">' . fmtMoney($totalGeneralMultas) . '</td>
+            <td width="' . $pctAncho($anchosFijosMm['refrigerio']) . '" class="text-center font-mono">' . fmtMoney($totalGeneralRefrigerio) . '</td>';
+        foreach ($tiposCobroColumnas as $idTipoCobro => $nombreTipoCobro) {
+            $html .= '<td width="' . $anchoCobroPct . '" class="text-center font-mono">' . fmtMoney($totalGeneralCobrosTipo[$idTipoCobro] ?? 0) . '</td>';
+        }
+        $html .= '
+            <td width="' . $pctAncho($anchosFijosMm['otros']) . '" class="text-center font-mono">' . fmtMoney($totalGeneralOtrosDesc) . '</td>
+            <td width="' . $pctAncho($anchosFijosMm['retenido']) . '" class="text-center font-mono" style="font-weight:bold;">' . fmtMoney($totalGeneralRetenido) . '</td>
+            <td width="' . $pctAncho($anchosFijosMm['bonos']) . '" class="text-center font-mono">' . fmtMoney($totalGeneralBonos) . '</td>
+            <td width="' . $pctAncho($anchosFijosMm['total_neto']) . '" class="text-center font-mono" style="font-weight:bold;">' . fmtMoney($totalGeneralNeto) . '</td>
         </tr>';
     }
 
@@ -625,6 +854,53 @@ try {
     $pdf->SetAutoPageBreak(true, 12);
     $pdf->SetFont('helvetica', '', 7.5);
     $pdf->AddPage();
+    $pdf->setImageScale(1.25);
+
+    // ─── ENCABEZADO: LOGO COOPERATIVA (IZQ.) + TÍTULO CENTRADO + LOGO EASYSPLUS (DER.)
+    $rutaLogoEmpresa = function_exists('logoEmpresaParaPdf') ? logoEmpresaParaPdf($conn, 'reporte_buseros') : null;
+    $logoIzquierdo = ['w' => 0, 'h' => 0];
+    if ($rutaLogoEmpresa && function_exists('imprimirLogoTcpdfA4')) {
+        $logoIzquierdo = imprimirLogoTcpdfA4($pdf, $rutaLogoEmpresa, 8.0, 7.0, 24.0, 18.0);
+    }
+
+    $logoDerecho = ['w' => 0, 'h' => 0];
+    $rutaLogoMarca = null;
+    if (function_exists('brand_logo_paths')) {
+        foreach (brand_logo_paths() as $candidato) {
+            if (@is_file($candidato) && @is_readable($candidato)) {
+                $rutaLogoMarca = $candidato;
+                break;
+            }
+        }
+    }
+    if ($rutaLogoMarca && function_exists('esImagenValidaParaTcpdf') && esImagenValidaParaTcpdf($rutaLogoMarca)) {
+        $infoMarca = @getimagesize($rutaLogoMarca);
+        if ($infoMarca && !empty($infoMarca[0]) && !empty($infoMarca[1])) {
+            $anchoMarca = 20.0;
+            $altoMarca = ($infoMarca[1] / $infoMarca[0]) * $anchoMarca;
+            if ($altoMarca > 18.0) {
+                $altoMarca = 18.0;
+                $anchoMarca = ($infoMarca[0] / $infoMarca[1]) * $altoMarca;
+            }
+            $xMarca = $pdf->getPageWidth() - 6.0 - $anchoMarca;
+            $pdf->Image($rutaLogoMarca, $xMarca, 7.0, $anchoMarca, $altoMarca, '', '', 'T', false, 300, '');
+            $logoDerecho = ['w' => $anchoMarca, 'h' => $altoMarca];
+        }
+    }
+
+    $altoLogos = max((float)$logoIzquierdo['h'], (float)$logoDerecho['h']);
+    $altoTitulo = 11.0;
+    $yTitulo = 7.0 + ($altoLogos > $altoTitulo ? ($altoLogos - $altoTitulo) / 2.0 : 0.0);
+    $pdf->SetXY(6.0, $yTitulo);
+    $pdf->SetFont('helvetica', 'B', 13);
+    $pdf->SetTextColor(30, 58, 138);
+    $pdf->Cell(0, 6.5, $razon_social, 0, 1, 'C');
+    $pdf->SetX(6.0);
+    $pdf->SetFont('helvetica', 'B', 8.5);
+    $pdf->SetTextColor(100, 116, 139);
+    $pdf->Cell(0, 4.5, 'REPORTE DETALLADO DE VENTAS Y DESCUENTOS POR SOCIO', 0, 1, 'C');
+    $pdf->SetY(max(7.0 + $altoLogos, $yTitulo + $altoTitulo) + 2.0);
+
     $pdf->writeHTML($html, true, false, true, false, '');
 
     $pdf->Output('Reporte_Ventas_Buseros.pdf', 'I');
