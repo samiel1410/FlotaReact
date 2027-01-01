@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { api } from '../../config/axios';
 import { OperacionesService } from '../../services/operaciones.service';
 import { fmtMoney, hoyLocalISO } from '../../components/operaciones/MediosPagoEditor';
+import { useAuth } from '../../hooks/useAuth';
 
 const inputCls = 'h-9 px-3 text-xs font-semibold bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none';
 const ESTADOS_VIAJE = [
@@ -20,7 +22,7 @@ const fechaBonita = (f) => {
   return `${d}/${m}/${y}`;
 };
 
-export const ReporteViajesDespachadosPage = () => {
+const ReporteViajesDespachadosContenido = () => {
   const hoy = hoyLocalISO();
   const hace7 = useMemo(() => {
     const d = new Date(); d.setDate(d.getDate() - 7);
@@ -271,6 +273,14 @@ export const ReporteViajesDespachadosPage = () => {
       </div>
     </div>
   );
+};
+
+export const ReporteViajesDespachadosPage = () => {
+  const { hasPermission } = useAuth();
+  if (!hasPermission('reportes.viajes_despachados')) {
+    return <Navigate to="/inicio" replace />;
+  }
+  return <ReporteViajesDespachadosContenido />;
 };
 
 export default ReporteViajesDespachadosPage;

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../config/axios';
 import toast from 'react-hot-toast';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { useAuth } from '../../hooks/useAuth';
 import { BusquedaPersonalModal } from './components/BusquedaPersonalModal';
 import { BusquedaRutaModal } from './components/BusquedaRutaModal';
 import { BusquedaBusModal } from '../Despacho/components/BusquedaBusModal';
@@ -28,6 +29,7 @@ const ANIOS = [
 ];
 
 export const BuserosPage = () => {
+  const { hasPermission } = useAuth();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
@@ -135,6 +137,10 @@ export const BuserosPage = () => {
   const canExportPdf = hasSocio || hasBus;
 
   const handleExportPdf = (format = 'a4') => {
+    if (!hasPermission('reportes.ventas_descuentos_socio')) {
+      toast.error('No tiene permiso para generar este reporte');
+      return;
+    }
     if (!canExportPdf) {
       toast.error('Debe seleccionar o filtrar un socio o un bus para generar el reporte');
       return;
@@ -280,24 +286,28 @@ export const BuserosPage = () => {
               className="flex items-center gap-1 px-4 py-1.5 bg-blue-600 text-white text-[10px] font-bold rounded-lg hover:bg-blue-700 transition-colors">
               <i className="fas fa-search"></i> Buscar
             </button>
-            <button onClick={() => handleExportPdf('a4')}
-              disabled={!canExportPdf}
-              className={`flex items-center gap-1 px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors ${canExportPdf
-                  ? 'bg-rose-600 text-white hover:bg-rose-700 shadow-xs cursor-pointer'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-70'
-                }`}
-              title={canExportPdf ? "Generar Reporte PDF A4" : "Filtre o seleccione un socio o un bus para habilitar"}>
-              <i className="fas fa-file-pdf"></i> PDF A4
-            </button>
-            <button onClick={() => handleExportPdf('80mm')}
-              disabled={!canExportPdf}
-              className={`flex items-center gap-1 px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors ${canExportPdf
-                  ? 'bg-amber-600 text-white hover:bg-amber-700 shadow-xs cursor-pointer'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-70'
-                }`}
-              title={canExportPdf ? "Generar Ticket de Impresión Rápida 80mm" : "Filtre o seleccione un socio o un bus para habilitar"}>
-              <i className="fas fa-print"></i> Ticket 80mm
-            </button>
+            {hasPermission('reportes.ventas_descuentos_socio') && (
+              <>
+                <button onClick={() => handleExportPdf('a4')}
+                  disabled={!canExportPdf}
+                  className={`flex items-center gap-1 px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors ${canExportPdf
+                      ? 'bg-rose-600 text-white hover:bg-rose-700 shadow-xs cursor-pointer'
+                      : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-70'
+                    }`}
+                  title={canExportPdf ? "Generar Reporte PDF A4" : "Filtre o seleccione un socio o un bus para habilitar"}>
+                  <i className="fas fa-file-pdf"></i> PDF A4
+                </button>
+                <button onClick={() => handleExportPdf('80mm')}
+                  disabled={!canExportPdf}
+                  className={`flex items-center gap-1 px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors ${canExportPdf
+                      ? 'bg-amber-600 text-white hover:bg-amber-700 shadow-xs cursor-pointer'
+                      : 'bg-slate-200 text-slate-400 cursor-not-allowed opacity-70'
+                    }`}
+                  title={canExportPdf ? "Generar Ticket de Impresión Rápida 80mm" : "Filtre o seleccione un socio o un bus para habilitar"}>
+                  <i className="fas fa-print"></i> Ticket 80mm
+                </button>
+              </>
+            )}
             <button onClick={handleClear}
               className="flex items-center gap-1 px-4 py-1.5 bg-red-500 text-white text-[10px] font-bold rounded-lg hover:bg-red-600 transition-colors">
               <i className="fas fa-eraser"></i> Limpiar

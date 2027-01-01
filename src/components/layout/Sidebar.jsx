@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { BRAND } from '../../config/branding';
+import { REPORTES_CATALOGO } from '../../config/reportesCatalogo';
 
 // =============================================
 // ESTRUCTURA DE MENÚ — fiel al TreeList de ExtJS (Main.js)
@@ -16,9 +17,6 @@ const MENU = [
     icon: 'fas fa-chart-pie',
     items: [
       { to: '/estadisticas', icon: 'fas fa-chart-line', label: 'Estadísticas', permission: 'dashboard.estadisticas' },
-      { to: '/ranking-ventas/boleteria', icon: 'fas fa-ticket-alt', label: 'Ranking Boletería', permission: 'dashboard.ranking_ventas' },
-      { to: '/ranking-ventas/encomiendas', icon: 'fas fa-box', label: 'Ranking Encomiendas', permission: 'dashboard.ranking_ventas' },
-      { to: '/ranking-ventas/buses', icon: 'fas fa-bus', label: 'Ventas Buses', permission: 'dashboard.ranking_ventas' },
     ]
   },
   {
@@ -86,7 +84,6 @@ const MENU = [
       { to: '/despacho-viajes', icon: 'fas fa-shipping-fast', label: 'Despacho Viajes', permission: 'viajes.despacho_viaje' },
       { to: '/despachos-oficina', icon: 'fas fa-clipboard-check', label: 'Despachos Oficina', permission: 'viajes.despacho_viaje' },
       { to: '/tablero-turnos', icon: 'fas fa-table-list', label: 'Tablero de Turnos', permission: 'viajes.tablero_turnos' },
-      { to: '/cierre-viajes', icon: 'fas fa-file-invoice', label: 'Cierre Viajes', permission: 'viajes.cierre_viajes' },
     ]
   },
   {
@@ -211,10 +208,13 @@ const MENU = [
     id: 'reportes',
     title: 'Reportes',
     icon: 'fas fa-chart-bar',
-    items: [
-      { to: '/reportes', icon: 'fas fa-file-archive', label: 'Reportes', permission: 'reportes.reportes' },
-      { to: '/reportes-viajes-despachados', icon: 'fas fa-file-invoice', label: 'Viajes Despachados', permission: 'reportes.viajes_despachados' },
-    ]
+    items: REPORTES_CATALOGO.map((reporte) => ({
+      to: reporte.to,
+      icon: reporte.icon,
+      label: reporte.label,
+      permission: reporte.permission,
+      permissionsAll: reporte.requiredPermissions,
+    })),
   },
 ];
 
@@ -232,6 +232,7 @@ export const Sidebar = ({ isOpen = false, onNavigate }) => {
         if (item.permissionsAny?.length) {
           if (!item.permissionsAny.some((permiso) => hasPermission(permiso))) return false;
         } else if (item.permission && !hasPermission(item.permission)) return false;
+        if (item.permissionsAll?.some((permiso) => !hasPermission(permiso))) return false;
         // Los enlaces externos solo se muestran si están configurados
         if (item.external && !item.href) return false;
         // Si no tiene rol requerido, ocultar
@@ -256,7 +257,10 @@ export const Sidebar = ({ isOpen = false, onNavigate }) => {
 
     for (const cat of filteredMenu) {
       const isActive = cat.items.some(item =>
-        item.to !== '/' && (currentPath === item.to || currentPath.startsWith(`${item.to}/`))
+        item.to !== '/' && (
+          currentPath === item.to.split('?')[0] ||
+          currentPath.startsWith(`${item.to.split('?')[0]}/`)
+        )
       );
       if (isActive) {
         activeCategoryId = cat.id;
@@ -307,7 +311,7 @@ export const Sidebar = ({ isOpen = false, onNavigate }) => {
         {filteredMenu.map(cat => {
           const isOpen = !!openCategories[cat.id];
           const hasActive = cat.items.some(item =>
-            location.pathname.startsWith(item.to) && item.to !== '/'
+            location.pathname.startsWith(item.to.split('?')[0]) && item.to !== '/'
           );
 
           return (
@@ -350,7 +354,12 @@ export const Sidebar = ({ isOpen = false, onNavigate }) => {
                         onClick={onNavigate}
                         end={item.to === '/guias'}
                         className={({ isActive }) =>
-                          `ui-sidebar-link flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[12px] font-medium transition-all duration-150 ${isActive ? 'is-active shadow-sm' : ''
+                          `ui-sidebar-link flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[12px] font-medium transition-all duration-150 ${
+                            (item.to.includes('?')
+                              ? `${location.pathname}${location.search}` === item.to
+                              : isActive)
+                              ? 'is-active shadow-sm'
+                              : ''
                           }`
                         }
                       >

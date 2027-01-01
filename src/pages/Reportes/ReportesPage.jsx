@@ -1,32 +1,86 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import ReporteModal from './components/ReporteModal';
 import { ReporteFacturacionGeneralModal } from '../Facturas/components/ReporteFacturacionGeneralModal';
+import { useAuth } from '../../hooks/useAuth';
+import { REPORTE_CENTRO_POR_ID, REPORTES_CATALOGO } from '../../config/reportesCatalogo';
 
-const REPORTES_CONFIG = {
-  // ExtJS reportes_boleteria: Excel → "Boletos Oficina", "Guias Asociados"
-  excel: [
-    { id: 'facturas_boleto', title: 'Facturas Boleto', icon: 'fas fa-file-invoice-dollar', color: 'text-emerald-600', bg: 'bg-emerald-100', tipo: 'facturas_boleto', type: 'excel' },
-    { id: 'boletos_oficina', title: 'Boletos Oficina', icon: 'fas fa-file-excel', color: 'text-emerald-600', bg: 'bg-emerald-100', tipo: 'boletos_oficina', type: 'excel' },
-    { id: 'guias_asociados', title: 'Guías Asociados', icon: 'fas fa-file-excel', color: 'text-emerald-600', bg: 'bg-emerald-100', tipo: 'guias_asociados', type: 'excel' },
-  ],
-  // ExtJS reportes_boleteria: Pdf → "Facturas", "Guias", "Comprobantes", "Guias Despacho", "Guias Entregadas", "Egresos/Ingresos"
-  pdf: [
-    { id: 'facturas_boleto', title: 'Facturas Boleto', icon: 'fas fa-file-invoice-dollar', color: 'text-red-600', bg: 'bg-red-100', tipo: 'facturas_boleto', type: 'pdf' },
-    { id: 'guias', title: 'Guías', icon: 'fas fa-file-pdf', color: 'text-red-600', bg: 'bg-red-100', tipo: 'guias_pdf', type: 'pdf' },
-    { id: 'facturas', title: 'Facturas', icon: 'fas fa-file-pdf', color: 'text-red-600', bg: 'bg-red-100', tipo: 'facturas', type: 'pdf' },
-    { id: 'comprobantes', title: 'Comprobantes', icon: 'fas fa-file-pdf', color: 'text-red-600', bg: 'bg-red-100', tipo: 'comprobantes', type: 'pdf' },
-    { id: 'guias_despacho', title: 'Guías Despacho', icon: 'fas fa-file-pdf', color: 'text-red-600', bg: 'bg-red-100', tipo: 'guias_despacho', type: 'pdf' },
-    { id: 'guias_entregadas', title: 'Guías Entregadas', icon: 'fas fa-file-pdf', color: 'text-red-600', bg: 'bg-red-100', tipo: 'guias_entregadas', type: 'pdf' },
-    { id: 'guias_por_forma_pago', title: 'Guías por Forma Pago', icon: 'fas fa-file-pdf', color: 'text-red-600', bg: 'bg-red-100', tipo: 'guias_por_forma_pago', type: 'pdf' },
-    { id: 'egresos_ingresos', title: 'Reporte Egresos/Ingresos', icon: 'fas fa-file-pdf', color: 'text-red-600', bg: 'bg-red-100', tipo: 'egresos_ingresos', type: 'pdf' },
-    { id: 'cierre_viajes', title: 'Cierre de Viajes', icon: 'fas fa-bus', color: 'text-red-600', bg: 'bg-red-100', tipo: 'cierre_viajes_pdf', type: 'pdf' },
-  ]
+const PRESENTACION_REPORTES = {
+  facturas_boleto: { color: 'text-indigo-600', bg: 'bg-indigo-100' },
+  boletos_oficina: { color: 'text-emerald-600', bg: 'bg-emerald-100' },
+  guias_asociados: { color: 'text-emerald-600', bg: 'bg-emerald-100' },
+  guias: { color: 'text-red-600', bg: 'bg-red-100' },
+  facturas: { color: 'text-red-600', bg: 'bg-red-100' },
+  comprobantes: { color: 'text-red-600', bg: 'bg-red-100' },
+  guias_despacho: { color: 'text-red-600', bg: 'bg-red-100' },
+  guias_entregadas: { color: 'text-red-600', bg: 'bg-red-100' },
+  guias_por_forma_pago: { color: 'text-red-600', bg: 'bg-red-100' },
+  egresos_ingresos: { color: 'text-red-600', bg: 'bg-red-100' },
+  cierre_viajes: { color: 'text-red-600', bg: 'bg-red-100' },
 };
 
+const REPORTES_CONFIG = Object.fromEntries(
+  ['excel', 'pdf'].map((formato) => [
+    formato,
+    REPORTES_CATALOGO
+      .filter((reporte) => reporte.grupo === 'centro' && reporte.formatos.includes(formato))
+      .map((reporte) => ({
+        id: reporte.id,
+        title: reporte.label,
+        icon: reporte.icon,
+        ...PRESENTACION_REPORTES[reporte.id],
+        tipo: reporte.tipo,
+        type: formato,
+        permission: reporte.permission,
+      })),
+  ])
+);
+
 export const ReportesPage = () => {
+  const { hasPermission } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState('excel');
   const [modalReporte, setModalReporte] = useState(null);
   const [modalFacturasBoleto, setModalFacturasBoleto] = useState(false);
+  const requestedReportId = searchParams.get('reporte');
+  const requestedReport = REPORTE_CENTRO_POR_ID[requestedReportId];
+  const requestedReportAllowed = requestedReport && hasPermission(requestedReport.permission);
+  const reportesCentroPermitidos = useMemo(
+    () => REPORTES_CATALOGO.filter(
+      (reporte) => reporte.grupo === 'centro' && hasPermission(reporte.permission)
+    ),
+    [hasPermission]
+  );
+  const cerrarReporte = () => {
+    setModalReporte(null);
+    if (searchParams.has('reporte')) setSearchParams({}, { replace: true });
+  };
+
+  const cerrarFacturasBoleto = () => {
+    setModalFacturasBoleto(false);
+    if (searchParams.has('reporte')) setSearchParams({}, { replace: true });
+  };
+
+  if (reportesCentroPermitidos.length === 0) {
+    return <Navigate to="/inicio" replace />;
+  }
+
+  if (requestedReportId && !requestedReportAllowed) {
+    return <Navigate to="/inicio" replace />;
+  }
+
+  const activeTabVisible = requestedReport
+    ? (requestedReport.formatos.includes('excel') ? 'excel' : 'pdf')
+    : activeTab;
+  const reporteSolicitado = requestedReport?.id === 'facturas_boleto'
+    ? null
+    : requestedReport && REPORTES_CONFIG[requestedReport.formatos[0]]
+      .find((item) => item.id === requestedReport.id);
+  const modalReporteVisible = modalReporte || reporteSolicitado;
+  const modalFacturasBoletoVisible = modalFacturasBoleto || requestedReport?.id === 'facturas_boleto';
+  const reportesVisibles = REPORTES_CONFIG[activeTabVisible].filter(
+    (reporte) => hasPermission(reporte.permission)
+  );
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto min-h-screen space-y-6">
@@ -47,14 +101,16 @@ export const ReportesPage = () => {
           </div>
 
           <div>
-            <button
-              onClick={() => setModalFacturasBoleto(true)}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-sm"
-              title="Reporte general agrupado por socios en PDF y Excel"
-            >
-              <i className="fas fa-file-invoice-dollar text-sm"></i>
-              Facturas Boleto
-            </button>
+            {hasPermission('reportes.facturas_boleto') && (
+              <button
+                onClick={() => setModalFacturasBoleto(true)}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-sm"
+                title="Reporte general agrupado por socios en PDF y Excel"
+              >
+                <i className="fas fa-file-invoice-dollar text-sm"></i>
+                Facturas Boleto
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -68,7 +124,7 @@ export const ReportesPage = () => {
             <button
               onClick={() => setActiveTab('excel')}
               className={`py-4 px-1 inline-flex items-center gap-2 border-b-2 font-bold text-sm transition-colors ${
-                activeTab === 'excel'
+                activeTabVisible === 'excel'
                   ? 'border-emerald-500 text-emerald-600'
                   : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
               }`}
@@ -79,7 +135,7 @@ export const ReportesPage = () => {
             <button
               onClick={() => setActiveTab('pdf')}
               className={`py-4 px-1 inline-flex items-center gap-2 border-b-2 font-bold text-sm transition-colors ${
-                activeTab === 'pdf'
+                activeTabVisible === 'pdf'
                   ? 'border-red-500 text-red-600'
                   : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300'
               }`}
@@ -93,7 +149,7 @@ export const ReportesPage = () => {
         {/* Área de Tarjetas de Reportes */}
         <div className="p-6 bg-slate-50/30">
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {REPORTES_CONFIG[activeTab].map((reporte) => (
+            {reportesVisibles.map((reporte) => (
               <button
                 key={reporte.id}
                 onClick={() => {
@@ -123,14 +179,14 @@ export const ReportesPage = () => {
       </div>
 
       {/* Modal Genérico */}
-      {modalReporte && (
-        <ReporteModal reporte={modalReporte} onClose={() => setModalReporte(null)} />
+      {modalReporteVisible && (
+        <ReporteModal reporte={modalReporteVisible} onClose={cerrarReporte} />
       )}
 
       {/* Modal Facturas Boleto (Agrupado por Socios / Secuencias en PDF y Excel) */}
       <ReporteFacturacionGeneralModal
-        isOpen={modalFacturasBoleto}
-        onClose={() => setModalFacturasBoleto(false)}
+        isOpen={modalFacturasBoletoVisible}
+        onClose={cerrarFacturasBoleto}
       />
     </div>
   );

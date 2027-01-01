@@ -1,3 +1,5 @@
+import { REPORTES_CATALOGO } from './reportesCatalogo.js';
+
 // Catálogo central de permisos del sistema.
 // IMPORTANTE: las claves de cada permiso son las que usa el Sidebar y los guards
 // (formato "modulo.clave"). Mantener este archivo como única fuente de verdad
@@ -55,8 +57,10 @@ export const ALL_PERMISSIONS = {
     icon: 'fas fa-chart-pie',
     permisos: {
       estadisticas: 'Estadísticas',
-      ranking_ventas: 'Ranking Ventas',
-    }
+    },
+    hiddenPermisos: {
+      ranking_ventas: 'Ranking Ventas (compatibilidad)',
+    },
   },
   // Se mantiene 'administracion' como clave única en BD (compatibilidad con sidebar)
   administracion: {
@@ -85,9 +89,11 @@ export const ALL_PERMISSIONS = {
       crear_viaje: 'Creación Viajes',
       planificacion_viajes: 'Planificación',
       despacho_viaje: 'Despacho Viajes',
-      cierre_viajes: 'Cierre Viajes',
       tablero_turnos: 'Tablero de Turnos',
-    }
+    },
+    hiddenPermisos: {
+      cierre_viajes: 'Cierre Viajes (compatibilidad)',
+    },
   },
   guias: {
     label: 'Guías',
@@ -187,10 +193,16 @@ export const ALL_PERMISSIONS = {
   reportes: {
     label: 'Reportes',
     icon: 'fas fa-chart-bar',
-    permisos: {
-      reportes: 'Reportes',
-      viajes_despachados: 'Viajes Despachados',
-    }
+    permisos: Object.fromEntries(
+      REPORTES_CATALOGO.map(({ permission, label }) => [
+        permission.split('.')[1],
+        label,
+      ])
+    ),
+    hiddenPermisos: {
+      reportes: 'Acceso general anterior a reportes',
+      ranking_ventas: 'Ranking de ventas (compatibilidad)',
+    },
   }
 };
 
@@ -258,7 +270,11 @@ export const ALCANCE_OPCIONES = [
 // sin obligar a volver a marcar todos los permisos uno por uno.
 export const PERMISOS_ALIAS = {
   'dashboard.estadisticas': ['administracion.graficos_dashboard'],
-  'dashboard.ranking_ventas': ['reportes.ranking_ventas'],
+  'reportes.ranking_boleteria': ['dashboard.ranking_ventas', 'reportes.ranking_ventas'],
+  'reportes.ranking_encomiendas': ['dashboard.ranking_ventas', 'reportes.ranking_ventas'],
+  'reportes.ranking_buses': ['dashboard.ranking_ventas', 'reportes.ranking_ventas'],
+  'reportes.cierre_viajes_boleteria': ['viajes.cierre_viajes'],
+  'reportes.ventas_descuentos_socio': ['buseros.gestion_buseros'],
   'administracion.gestion_usuarios': ['administracion.usuarios'],
   'administracion.gestion_roles': ['administracion.roles'],
   'administracion.ver_auditoria': ['administracion.auditoria'],
@@ -299,6 +315,10 @@ export const PERMISOS_ALIAS = {
   'cobros.tipos_cobros': ['cobros.tipo_cobros'],
 };
 
+const PERMISOS_ALIAS_SOLO_LECTURA = new Set([
+  'reportes.ventas_descuentos_socio',
+]);
+
 const esObjetoPlano = (valor) => valor !== null && typeof valor === 'object' && !Array.isArray(valor);
 
 // Convierte cualquier representación de permisos (string JSON, JSON doblemente
@@ -338,11 +358,17 @@ const mezclarModulos = (base, extra) => {
 
 // Resuelve claves antiguas hacia sus equivalentes nuevas (solo en memoria).
 export const aplicarAlias = (permisos) => {
-  const salida = mezclarModulos({}, permisos);
+  const permisosOriginales = parsePermisos(permisos);
+  const salida = mezclarModulos({}, permisosOriginales);
 
   Object.entries(PERMISOS_ALIAS).forEach(([canonica, alternativas]) => {
     const [modulo, clave] = canonica.split('.');
-    if (salida[modulo]?.[clave] === true) return;
+    const esPermisoDeReporteGranular = canonica.startsWith('reportes.');
+    if (
+      salida[modulo]?.[clave] === true ||
+      (esPermisoDeReporteGranular &&
+        Object.prototype.hasOwnProperty.call(salida[modulo] || {}, clave))
+    ) return;
 
     const activa = alternativas.some(alt => {
       const [altModulo, altClave] = alt.split('.');
@@ -353,6 +379,20 @@ export const aplicarAlias = (permisos) => {
       salida[modulo] = { ...(salida[modulo] || {}), [clave]: true };
     }
   });
+
+  const permisosIndividualesReportes = REPORTES_CATALOGO
+    .filter(({ grupo }) => grupo === 'centro')
+    .map(({ permission }) => permission.split('.')[1]);
+  const tienePermisosIndividuales = permisosIndividualesReportes.some((permiso) =>
+    Object.prototype.hasOwnProperty.call(permisosOriginales.reportes || {}, permiso)
+  );
+
+  if (salida.reportes?.reportes === true && !tienePermisosIndividuales) {
+    salida.reportes = {
+      ...(salida.reportes || {}),
+      ...Object.fromEntries(permisosIndividualesReportes.map((permiso) => [permiso, true])),
+    };
+  }
 
   return salida;
 };
@@ -377,6 +417,8 @@ export const sincronizarAlias = (permisos) => {
   const salida = mezclarModulos({}, permisos);
 
   Object.entries(PERMISOS_ALIAS).forEach(([canonica, alternativas]) => {
+    if (PERMISOS_ALIAS_SOLO_LECTURA.has(canonica)) return;
+
     const [modulo, clave] = canonica.split('.');
     const valor = salida[modulo]?.[clave] === true;
 

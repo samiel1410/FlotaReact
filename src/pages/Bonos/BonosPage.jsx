@@ -8,6 +8,7 @@ import AccionesFila from '../../components/common/AccionesFila';
 import { cobrosService } from '../../services/cobros.service';
 import { PdfViewerModal } from '../../components/PdfViewerModal';
 import { buildPdfUrl } from '../../utils/pdfUrlUtils';
+import { claveCajaBono, normalizarCajasBono } from '../../utils/cajasBonoUtils';
 import toast from 'react-hot-toast';
 
 const formatCurrency = (v) => `$${parseFloat(v || 0).toFixed(2)}`;
@@ -66,11 +67,12 @@ const NuevoBonoModal = ({ onClose, onSuccess, cajas = [], onCajasActualizadas })
   const [cajaSeleccionadaId, setCajaSeleccionadaId] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Con una sola caja abierta se usa automáticamente; con varias debe escogerse
-  // por id de caja: puede haber varias cajas del mismo módulo en la oficina.
+  // Con una sola caja abierta se usa automáticamente; si hay Boletería y
+  // Encomiendas abiertas se elige el módulo. La clave incluye el módulo porque
+  // los ids de caja_boleteria y caja pueden coincidir.
   const cajaSeleccionada = cajas.length === 1
     ? cajas[0]
-    : cajas.find((c) => String(c.id_caja) === String(cajaSeleccionadaId));
+    : cajas.find((c) => claveCajaBono(c) === cajaSeleccionadaId);
 
   const handleChange = (field, value) => setForm(f => ({ ...f, [field]: value }));
 
@@ -119,11 +121,11 @@ const NuevoBonoModal = ({ onClose, onSuccess, cajas = [], onCajasActualizadas })
             <>
               <select value={cajaSeleccionadaId} onChange={e => setCajaSeleccionadaId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm">
-                <option value="">Seleccione una caja...</option>
-                {cajas.map(c => <option key={`${c.tipo}-${c.id_caja}`} value={c.id_caja}>{c.label}</option>)}
+                <option value="">Seleccione la caja...</option>
+                {cajas.map(c => <option key={claveCajaBono(c)} value={claveCajaBono(c)}>{c.label}</option>)}
               </select>
               <p className="mt-1 text-[10px] text-amber-600 font-medium">
-                <i className="fas fa-info-circle"></i> Tiene varias cajas aperturadas; el egreso se registrará en la que seleccione.
+                <i className="fas fa-info-circle"></i> Seleccione si el egreso se registra en la caja de Boletería o en la de Encomiendas.
               </p>
             </>
           ) : (
@@ -188,7 +190,8 @@ export const BonosPage = () => {
       Swal.fire({ icon: 'error', title: 'No se pudieron verificar las cajas', text: res.message || 'Intente nuevamente.', confirmButtonColor: '#dc2626' });
       return;
     }
-    if (res.cajas.length === 0) {
+    const cajas = normalizarCajasBono(res.cajas);
+    if (cajas.length === 0) {
       Swal.fire({
         icon: 'warning',
         title: 'Sin caja aperturada',
@@ -198,7 +201,7 @@ export const BonosPage = () => {
       });
       return;
     }
-    setCajasBono(res.cajas);
+    setCajasBono(cajas);
     setShowModal(true);
   };
 
@@ -340,7 +343,7 @@ export const BonosPage = () => {
       {showModal && (
         <NuevoBonoModal
           cajas={cajasBono}
-          onCajasActualizadas={setCajasBono}
+          onCajasActualizadas={(nuevas) => setCajasBono(normalizarCajasBono(nuevas))}
           onClose={() => setShowModal(false)}
           onSuccess={handleBonoCreado}
         />

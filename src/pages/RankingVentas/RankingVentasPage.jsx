@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { NavLink, useParams } from 'react-router-dom';
+import { Navigate, NavLink, useParams } from 'react-router-dom';
 import { api } from '../../config/axios';
 import toast from 'react-hot-toast';
 import { reportesService } from '../../services/reportes.service';
+import { useAuth } from '../../hooks/useAuth';
 
 const MESES = [
   { value: 1, label: 'Enero' }, { value: 2, label: 'Febrero' },
@@ -22,6 +23,7 @@ const SECCIONES = [
     label: 'Boletería',
     icon: 'fas fa-ticket-alt',
     to: '/ranking-ventas/boleteria',
+    permission: 'reportes.ranking_boleteria',
     titulo: 'Ranking de Boletería',
     descripcion: 'Ventas de boletos por oficinista y destino',
   },
@@ -30,6 +32,7 @@ const SECCIONES = [
     label: 'Encomiendas',
     icon: 'fas fa-box',
     to: '/ranking-ventas/encomiendas',
+    permission: 'reportes.ranking_encomiendas',
     titulo: 'Ranking de Encomiendas',
     descripcion: 'Ventas, egresos y neto por oficinista',
   },
@@ -38,6 +41,7 @@ const SECCIONES = [
     label: 'Ventas Buses',
     icon: 'fas fa-bus',
     to: '/ranking-ventas/buses',
+    permission: 'reportes.ranking_buses',
     titulo: 'Ventas por Bus',
     descripcion: 'Ranking de ventas de boletería por bus',
   },
@@ -275,7 +279,8 @@ const KpiCard = ({ icon, label, value, tone = 'indigo', detalle }) => {
   );
 };
 
-export const RankingVentasPage = () => {
+const RankingVentasContenido = () => {
+  const { hasPermission } = useAuth();
   const { seccion } = useParams();
   const seccionActiva = SECCIONES.some(s => s.id === seccion) ? seccion : 'boleteria';
   const infoSeccion = SECCIONES.find(s => s.id === seccionActiva) || SECCIONES[0];
@@ -582,7 +587,7 @@ export const RankingVentasPage = () => {
       {/* Submenú de rankings */}
       <div className="bg-white border-b border-slate-200 px-6">
         <div className="max-w-screen-2xl mx-auto flex items-center gap-2 py-3 overflow-x-auto">
-          {SECCIONES.map((s) => {
+          {SECCIONES.filter((s) => hasPermission(s.permission)).map((s) => {
             const conteo = s.id === 'boleteria'
               ? (data?.boleteria?.length || 0)
               : s.id === 'encomiendas'
@@ -1077,5 +1082,17 @@ export const RankingVentasPage = () => {
       )}
     </div>
   );
+};
+
+export const RankingVentasPage = () => {
+  const { seccion } = useParams();
+  const { hasPermission } = useAuth();
+  const seccionActiva = SECCIONES.some((item) => item.id === seccion) ? seccion : 'boleteria';
+  const seccionConfig = SECCIONES.find((item) => item.id === seccionActiva) || SECCIONES[0];
+
+  if (!hasPermission(seccionConfig.permission)) {
+    return <Navigate to="/inicio" replace />;
+  }
+  return <RankingVentasContenido />;
 };
 

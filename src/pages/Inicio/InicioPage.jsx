@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { BRAND } from '../../config/branding';
+import { REPORTES_CATALOGO } from '../../config/reportesCatalogo';
 import './InicioPage.css';
 
 const ACCIONES = [
@@ -18,7 +19,15 @@ const ACCIONES = [
   { label: 'Recaudado',          icon: 'fas fa-coins',           iconClass: 'icon-recaudado', path: '/recaudado',            permission: 'buseros.recaudado' },
   { label: 'Caja Boletería',     icon: 'fas fa-cash-register',   iconClass: 'icon-caja-bol',  path: '/caja-boleteria',       permission: 'boletos.caja_boleteria' },
   { label: 'Usuarios',           icon: 'fas fa-users',           iconClass: 'icon-usuarios',  path: '/usuarios',             permission: 'administracion.gestion_usuarios' },
-  { label: 'Reportes',           icon: 'fas fa-chart-bar',       iconClass: 'icon-reportes',  path: '/reportes',             permission: 'reportes.reportes' },
+  {
+    label: 'Reportes',
+    icon: 'fas fa-chart-bar',
+    iconClass: 'icon-reportes',
+    path: '/reportes',
+    permissionsAny: REPORTES_CATALOGO
+      .filter((reporte) => reporte.grupo === 'centro')
+      .map((reporte) => reporte.permission),
+  },
   { label: 'Monitoreo',          icon: 'fas fa-satellite-dish',  iconClass: 'icon-monitoreo', path: '/monitoreo',            permission: 'administracion.monitoreo_vivo' },
 ];
 
@@ -32,7 +41,10 @@ export const InicioPage = () => {
     return today.toLocaleDateString('es-EC', options);
   }, []);
 
-  const accionesVisibles = ACCIONES.filter(a => !a.permission || hasPermission(a.permission));
+  const accionesVisibles = ACCIONES.filter(a =>
+    (!a.permission || hasPermission(a.permission)) &&
+    (!a.permissionsAny || a.permissionsAny.some(hasPermission))
+  );
 
   return (
     <div className="inicio-container">

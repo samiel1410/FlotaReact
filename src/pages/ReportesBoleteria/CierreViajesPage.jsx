@@ -1,11 +1,13 @@
 import { Fragment, useState, useEffect } from 'react';
+import { Navigate } from 'react-router-dom';
 import { api } from '../../config/axios';
 import { reportesService } from '../../services/reportes.service';
 import toast from 'react-hot-toast';
+import { useAuth } from '../../hooks/useAuth';
 
 const fmt = (n) => parseFloat(n || 0).toFixed(2);
 
-export const CierreViajesPage = () => {
+const CierreViajesContenido = () => {
   const hoy = new Date().toISOString().split('T')[0];
   const [filtros, setFiltros] = useState({ fecha_desde: hoy, fecha_hasta: hoy, id_sucursal: '' });
   const [sucursales, setSucursales] = useState([]);
@@ -477,5 +479,13 @@ const lbl = { display: 'block', fontSize: 9, fontWeight: 700, color: '#475569', 
 const inp = { height: 32, padding: '0 8px', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 11, outline: 'none', background: 'white', minWidth: 130 };
 const btnPrimary = { height: 32, padding: '0 14px', background: '#1e3a5f', color: 'white', border: 'none', borderRadius: 6, fontWeight: 700, fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 };
 const btnSecondary = { height: 32, padding: '0 14px', background: '#64748b', color: 'white', border: 'none', borderRadius: 6, fontWeight: 700, fontSize: 11, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 };
+
+export const CierreViajesPage = () => {
+  const { hasPermission } = useAuth();
+  if (!hasPermission('reportes.cierre_viajes_boleteria')) {
+    return <Navigate to="/inicio" replace />;
+  }
+  return <CierreViajesContenido />;
+};
 const th = { padding: '4px 6px', border: '1px solid #cbd5e1', fontWeight: 700, textAlign: 'left', fontSize: 9 };
 const td = { padding: '3px 6px', border: '1px solid #e2e8f0', fontSize: 9 };
