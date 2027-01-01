@@ -801,6 +801,78 @@ try {
         $ventasPuntos[] = $row_origen;
     }
     $stmt_origen->close();
+
+    // 4.b Ventas por oficinista (vendedor de cada boleto)
+    // El despacho es de la oficina, pero los boletos de este turno pueden ser
+    // de varios oficinistas de la misma sucursal. Se imprime el subtotal de
+    // cada uno antes del total general para que sepan cuánto debe entregar
+    // cada persona, igual que el subtotal por vendedor de la lista de pasajeros.
+    // Se agrupa por boleto y se suma su CABECERA (boletos.total_boleto) con el
+    // mismo filtro del total, para que la suma de subtotales coincida
+    // exactamente con (+) VENTA BOLETOS.
+    $query_oficinista = "SELECT
+        t.id_usuario,
+        t.oficinista,
+        IFNULL(SUM(t.total_boleto), 0) AS subtotal,
+        IFNULL(SUM(t.lineas), 0) AS cantidad
+      FROM (
+        SELECT b.id_boleto,
+               b.total_boleto,
+               COALESCE(b.id_fkusuario_boleto, 0) AS id_usuario,
+               COALESCE(
+                   NULLIF(TRIM(CONCAT_WS(' ', NULLIF(TRIM(u.nombre_usuario), ''), NULLIF(TRIM(u.apellido_usuario), ''))), ''),
+                   NULLIF(TRIM(u.username_usuario), ''),
+                   'SIN USUARIO'
+               ) AS oficinista,
+               COUNT(bd.id_boleto_detalle) AS lineas
+          FROM boletos b
+          JOIN boleto_detalle bd ON b.id_boleto = bd.id_fkboleto_boleto_detalle
+          LEFT JOIN usuario u ON b.id_fkusuario_boleto = u.id_usuario
+         WHERE b.id_fkviaje_boleto = ?
+           AND (b.estado_boleto IS NULL OR b.estado_boleto != 3)
+           AND (b.fecha_creacion_boleto IS NULL OR b.fecha_creacion_boleto <= ?)
+           AND (? = '' OR (b.fecha_creacion_boleto IS NOT NULL AND b.fecha_creacion_boleto > ?))
+           AND (
+               (? = 0 AND ? = '')
+               OR EXISTS (
+                   SELECT 1 FROM sucursal2 s_bol
+                   WHERE (
+                           s_bol.id_sucursal = COALESCE(NULLIF(b.id_sucursal_venta, 0), NULLIF(b.id_fksucursal_boleto, 0), NULLIF(u.id_fksucursal_usuario, 0))
+                           OR s_bol.suc_codigo_sucursal = COALESCE(NULLIF(b.id_sucursal_venta, 0), NULLIF(b.id_fksucursal_boleto, 0), NULLIF(u.id_fksucursal_usuario, 0))
+                         )
+                     AND (s_bol.id_sucursal = ? OR s_bol.suc_codigo_sucursal = ?)
+               )
+           )
+         GROUP BY b.id_boleto, b.total_boleto, b.id_fkusuario_boleto, oficinista
+      ) t
+      GROUP BY t.id_usuario, t.oficinista
+      ORDER BY t.oficinista ASC, t.id_usuario ASC";
+
+    $stmt_oficinista = $conn->prepare($query_oficinista);
+    $stmt_oficinista->bind_param("isssisss",
+        $id_despacho_viaje,
+        $sello_despacho,
+        $sello_anterior, $sello_anterior,
+        $id_sucursal_despacho, $codigo_sucursal_despacho,
+        $id_sucursal_despacho, $codigo_sucursal_despacho
+    );
+    $stmt_oficinista->execute();
+    $result_oficinista = $stmt_oficinista->get_result();
+    $ventasOficinistas = [];
+    while ($row_oficinista = $result_oficinista->fetch_assoc()) {
+        $cantidadOficinista = intval($row_oficinista['cantidad'] ?? 0);
+        $subtotalOficinista = floatval($row_oficinista['subtotal'] ?? 0);
+        if ($cantidadOficinista <= 0 && abs($subtotalOficinista) < 0.005) {
+            continue;
+        }
+        $ventasOficinistas[] = [
+            'id_usuario' => intval($row_oficinista['id_usuario'] ?? 0),
+            'oficinista' => trim((string)($row_oficinista['oficinista'] ?? '')) ?: 'SIN USUARIO',
+            'cantidad' => $cantidadOficinista,
+            'subtotal' => $subtotalOficinista,
+        ];
+    }
+    $stmt_oficinista->close();
     $conn->close();
 
     // ─── CONFIGURACIÓN TCPDF NATIVA (80mm) ──────────────────────────────────
@@ -808,7 +880,7 @@ try {
     $margen = 4;
     $anchoUtil = $anchoPapel - ($margen * 2); // 72mm
 
-    $numFilasTotal = count($ventasPuntos) + count($cobros) + count($ajustesDespacho);
+    $numFilasTotal = count($ventasPuntos) + count($ventasOficinistas) + count($cobros) + count($ajustesDespacho);
     $altoEstimado = max(220, 160 + ($numFilasTotal * 5.5));
 
     $pdf = new TCPDF('P', 'mm', array($anchoPapel, $altoEstimado), true, 'UTF-8', false);
@@ -1023,6 +1095,31 @@ try {
     $pdf->Ln(1);
     $wResKey = 48;
     $wResVal = 24;
+
+    // Desglose por oficinista justo antes del total general: cada uno ve
+    // cuántos boletos/pasajes vendió y cuánto le corresponde entregar.
+    if (count($ventasOficinistas) > 0) {
+        $pdf->SetFont('helvetica', 'B', 7.8);
+        $pdf->Cell($anchoUtil, 3.9, 'VENTAS POR OFICINISTA:', 0, 1, 'L');
+
+        $wOfi = 38;
+        $wOfiCant = 14;
+        $wOfiTot = 20;
+
+        $pdf->SetFont('helvetica', 'B', 7.2);
+        $pdf->Cell($wOfi, 3.6, 'Oficinista', 0, 0, 'L');
+        $pdf->Cell($wOfiCant, 3.6, 'Cant.', 0, 0, 'C');
+        $pdf->Cell($wOfiTot, 3.6, 'Total', 0, 1, 'R');
+
+        $pdf->SetFont('helvetica', 'B', 7.2);
+        foreach ($ventasOficinistas as $vo) {
+            $nombreOficinista = $recortar($pdf, strtoupper($vo['oficinista']), $wOfi - 1);
+            $pdf->Cell($wOfi, 3.7, $nombreOficinista, 0, 0, 'L');
+            $pdf->Cell($wOfiCant, 3.7, (string)$vo['cantidad'], 0, 0, 'C');
+            $pdf->Cell($wOfiTot, 3.7, '$' . number_format($vo['subtotal'], 2), 0, 1, 'R');
+        }
+        $pdf->Ln(0.8);
+    }
 
     $pdf->SetFont('helvetica', 'B', 7.8);
     $pdf->Cell($wResKey, 3.9, '(+) VENTA BOLETOS:', 0, 0, 'L');
